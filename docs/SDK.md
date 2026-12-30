@@ -29,11 +29,11 @@ NextBSD provides what they use:
 ### Media on libav
 
 Media is moving from GStreamer to FFmpeg's libav (webkit-engine#42). Every
-SDK now also carries the libav media engine (patches 0017-0027): playback,
-Media Source Extensions, Web Audio, capture and WebRTC's media on libav. In
-these SDKs Web Audio, capture and WebRTC already use it. `<video>` and
-`<audio>` still use GStreamer unless `WEBKIT_LIBAV_MEDIA=1` is set. The
-`freebsd15-amd64-nogst` target builds the engine with GStreamer turned off.
+SDK now also carries the libav media engine (patches 0017-0027), which plays
+`<video>` and `<audio>` (with Media Source Extensions) when
+`WEBKIT_LIBAV_MEDIA=1` is set; everything else still uses GStreamer. The
+`freebsd15-amd64-nogst` target builds the engine with GStreamer turned off:
+playback, Web Audio, capture and WebRTC's media all on libav.
 
 Cameras, microphones, screens and speakers reach libav through media
 plugins: small shared libraries written against the plain-C interface in
