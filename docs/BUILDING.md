@@ -71,9 +71,8 @@ Each step is safe to repeat:
    from each; the helper processes must come from that same copy.
 
 The engine is always built with media and WebRTC (libwebrtc) on. Media is
-GStreamer plus the libav media engine (`USE_LIBAV`); the
-`freebsd15-amd64-nogst` target turns GStreamer off and Web Audio, capture and
-WebRTC's media to libav (`USE_LIBAV_WEBAUDIO`, `USE_LIBAV_CAPTURE`,
+FFmpeg's libav, through the libav media engine, with GStreamer off
+(`USE_GSTREAMER=OFF`, `USE_LIBAV`, `USE_LIBAV_WEBAUDIO`, `USE_LIBAV_CAPTURE`,
 `USE_LIBAV_WEBRTC`).
 Expect a couple of hours the first time on four cores, about 20 GB of disk,
 and minutes for rebuilds once ccache is warm.

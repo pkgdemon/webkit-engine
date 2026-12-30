@@ -23,7 +23,7 @@ source, and only for the bundled code this build actually uses:
 | `libwebrtc*` | libwebrtc (WebRTC), its patent grant, and its list of third-party code |
 | `abseil-cpp.txt`, `boringssl.txt`, `crc32c.txt`, `libsrtp.txt`, `libvpx*`, `libwebm.txt`, `libyuv.txt`, `opus.txt`, `pffft.txt`, `rnnoise.txt`, `sframe.txt` | Libraries bundled in libwebrtc, when the build uses them |
 
-The libraries the SDK links to from the system (GLib, libsoup, GStreamer,
+The libraries the SDK links to from the system (GLib, libsoup, FFmpeg,
 ICU, and the others in `RUNTIME-DEPENDS`) aren't part of the SDK; they come
 with their packages and their own licenses.
 

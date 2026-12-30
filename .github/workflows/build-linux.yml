@@ -7,7 +7,7 @@
 #
 # Then it archives the SDK with the runtime bundled, checks it, and shows it
 # runs from two places on a system that has only the libraries the engine
-# leaves to the OS (no GLib, libsoup or GStreamer installed), and that gmake
+# leaves to the OS (no GLib, libsoup or FFmpeg installed), and that gmake
 # installs it into a GNUstep domain and uninstalls it cleanly. Pushes to main
 # then publish each target's SDK to the "continuous" release.
 #
