@@ -16,7 +16,8 @@
 # Variables:
 #   SDK=path.tar.zst      use this SDK instead of looking for one
 #   NO_DOWNLOAD=yes       never download (packagers building offline)
-#   ENGINE_RELEASE=name   the release to download from (default: continuous)
+#   ENGINE_RELEASE=name   the release to download from (default: continuous;
+#                         beta-27.0 on NextBSD 27.0, see scripts/sdk-stage.sh)
 #   WEBKIT_ENGINE_PLATFORM=p  stage platform p's SDK (freebsd15-amd64...)
 #                         instead of this system's
 #   SDK_ARCH_DIR=dir      install into <domain>/Library/Libraries/<dir> and
@@ -34,7 +35,7 @@ ifeq ($(GNUSTEP_MAKEFILES),)
 endif
 
 PACKAGE_NAME = webkit-engine
-ENGINE_RELEASE ?= continuous
+ENGINE_RELEASE ?=
 
 include $(GNUSTEP_MAKEFILES)/empty.make
 
