@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<!-- Copyright (C) 2026 Joseph Maloney. SPDX-License-Identifier: BSD-2-Clause -->
+<!-- Audio outputs are given back: 20 AudioContexts made and closed (and 3 suspended),
+     10 media elements played and removed, 3 preloaded and never played, an MSE source
+     made 5 times on one element. The harness counts outputs with WEBKIT_LIBAV_DEBUG=1. -->
+<html><body><video id=v width=160 height=120></video><script>
+const log = (m) => console.log("audioleak: " + m);
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+(async () => {
+  try {
+    for (let i = 0; i < 20; i++) {
+      const ctx = new AudioContext();
+      const osc = ctx.createOscillator(); osc.connect(ctx.destination); osc.start();
+      await ctx.resume(); await sleep(50); await ctx.close();
+    }
+    const suspended = [];
+    for (let i = 0; i < 3; i++) {
+      const ctx = new AudioContext(); await ctx.resume(); await sleep(50); await ctx.suspend(); suspended.push(ctx);
+    }
+    log("PHASE contexts");
+    const preloaded = [];
+    for (let i = 0; i < 3; i++) { const a = document.createElement("audio"); a.preload = "auto"; a.src = "tone.ogg"; document.body.appendChild(a); preloaded.push(a); }
+    for (let i = 0; i < 10; i++) {
+      const a = document.createElement("audio"); a.src = i % 2 ? "tone.mp3" : "tone.ogg"; document.body.appendChild(a);
+      await a.play(); await sleep(200);
+      if (i % 2) a.pause();     // half paused first, half removed while playing
+      a.remove();
+    }
+    log("PHASE elements");
+    const v = document.getElementById("v");
+    const type = 'video/mp4;codecs="avc1.640015,mp4a.40.2"';
+    const data = new Uint8Array(await (await fetch("fmp4-h264-aac.mp4")).arrayBuffer());
+    for (let i = 0; i < 5; i++) {
+      const ms = new MediaSource();
+      v.src = URL.createObjectURL(ms);
+      await new Promise(r => ms.addEventListener("sourceopen", r, { once: true }));
+      const sb = ms.addSourceBuffer(type);
+      sb.appendBuffer(data.subarray(0, Math.min(data.length, 400000)));
+      await new Promise(r => sb.addEventListener("updateend", r, { once: true }));
+      await v.play(); await sleep(400);
+    }
+    v.pause(); v.removeAttribute("src"); v.load();
+    log("PHASE mse");
+    await sleep(2500);
+    log("PHASE settled");
+    document.title = "DONE audio leak suspended=" + suspended.map(c => c.state).join(",");
+  } catch (e) { document.title = "FAIL " + e.name + ": " + e.message; }
+})();
+</script></body></html>

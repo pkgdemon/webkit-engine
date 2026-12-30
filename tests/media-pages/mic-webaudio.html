@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<!-- Copyright (C) 2026 Joseph Maloney. SPDX-License-Identifier: BSD-2-Clause -->
+<!-- Microphone into Web Audio: getUserMedia audio -> createMediaStreamSource -> AnalyserNode,
+     peak after 2 s, then stop the track. The mock plugin's microphone plays a 440 Hz tone. -->
+<html><body><script>
+const log = (m) => console.log("micwa: " + m);
+(async () => {
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({audio: true});
+    const t = s.getAudioTracks()[0];
+    log(`track ${t.label} readyState=${t.readyState} muted=${t.muted} enabled=${t.enabled}`);
+    const ctx = new AudioContext();
+    let src;
+    try { src = ctx.createMediaStreamSource(s); log("createMediaStreamSource ok"); }
+    catch (e) { document.title = "FAIL createMediaStreamSource threw " + e; return; }
+    const an = ctx.createAnalyser(); src.connect(an);
+    const buf = new Float32Array(an.fftSize);
+    await new Promise(r => setTimeout(r, 2000));
+    an.getFloatTimeDomainData(buf);
+    let peak = 0; for (const v of buf) peak = Math.max(peak, Math.abs(v));
+    log(`ctx.state=${ctx.state} currentTime=${ctx.currentTime.toFixed(2)} peak=${peak.toFixed(4)}`);
+    t.stop(); log(`after stop readyState=${t.readyState}`);
+    await ctx.close();
+    document.title = (peak > 0.001 ? "DONE" : "FAIL silent") + ` mic->webaudio peak=${peak.toFixed(4)}`;
+  } catch (e) { document.title = "FAIL " + e.name + ": " + e.message; }
+})();
+</script></body></html>

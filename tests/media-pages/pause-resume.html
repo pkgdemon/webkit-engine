@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<!-- Copyright (C) 2026 Joseph Maloney. SPDX-License-Identifier: BSD-2-Clause -->
+<!-- Pause long enough for the audio output to stop and give its device back, then play on:
+     the clock must hold while paused and move on from there (the audio the output had
+     queued at the pause, up to its buffer, is still heard, so it may resume up to that
+     much past the paused time). ?src=file -->
+<html><body><video id=v width=160 height=120></video><script>
+const src = new URLSearchParams(location.search).get("src") || "h264-aac.mp4";
+const v = document.getElementById("v");
+const log = (m) => console.log("pause: " + m);
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+(async () => {
+  try {
+    v.src = src; await v.play(); await sleep(1200);
+    v.pause(); const t1 = v.currentTime; await sleep(+(new URLSearchParams(location.search).get("pause") || 2000)); const t2 = v.currentTime;
+    log(`paused at ${t1.toFixed(3)}, after 2 s ${t2.toFixed(3)}`);
+    if (Math.abs(t2 - t1) > 0.05) { document.title = `FAIL clock moved while paused ${t1} -> ${t2}`; return; }
+    const w0 = performance.now(); await v.play(); await sleep(1200);
+    const t3 = v.currentTime, wall = (performance.now() - w0) / 1000;
+    log(`played on to ${t3.toFixed(3)} in ${wall.toFixed(3)} s`);
+    const moved = t3 - t2;
+    if (moved < wall - 0.35 || moved > wall + 0.2) { document.title = `FAIL moved ${moved.toFixed(3)} in ${wall.toFixed(3)} s`; return; }
+    document.title = `DONE pause-resume ${src} paused=${t1.toFixed(2)} resumed+${moved.toFixed(2)}s/${wall.toFixed(2)}s`;
+  } catch (e) { document.title = "FAIL " + e.name + ": " + e.message; }
+})();
+</script></body></html>

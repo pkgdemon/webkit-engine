@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<!-- Copyright (C) 2026 Joseph Maloney. SPDX-License-Identifier: BSD-2-Clause -->
+<!-- Microphone streams are given back: getUserMedia 6 times (as a page asking again on
+     every unmute), stop some tracks, drop the others unstopped, collect garbage.
+     The harness counts plugin streams with WEBKIT_LIBAV_DEBUG=1. -->
+<html><body><script>
+const log = (m) => console.log("micleak: " + m);
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+function collect() {
+  if (typeof $vm !== "undefined") { $vm.gc(); return "gc"; }
+  let junk = []; for (let i = 0; i < 200; i++) junk.push(new Array(100000).fill(i)); junk = null;
+  return "garbage";
+}
+(async () => {
+  try {
+    let streams = [];
+    for (let i = 0; i < 6; i++) {
+      streams.push(await navigator.mediaDevices.getUserMedia({audio: true}));
+      // A page that analyses the level each time.
+      const ctx = new AudioContext();
+      ctx.createMediaStreamSource(streams[i]).connect(ctx.createAnalyser());
+      await sleep(150);
+      await ctx.close();
+    }
+    log("PHASE all-live " + streams.length + " streams");
+    await sleep(500);
+    // A clone shares its source: stopping the original keeps the clone (and the device).
+    const clone = streams[0].getAudioTracks()[0].clone();
+    for (let i = 0; i < 3; i++) streams[i].getTracks().forEach(t => t.stop());
+    log("PHASE stopped-3 clone=" + clone.readyState);
+    await sleep(500);
+    log("states " + streams.map(s => s.getAudioTracks()[0].readyState + "/" + s.getAudioTracks()[0].muted).join(","));
+    clone.stop();
+    await sleep(300);
+    log("after clone stop " + streams.map(s => s.getAudioTracks()[0].readyState + "/" + s.getAudioTracks()[0].muted).join(","));
+    // The rest are dropped without stop(), as a page that lost them.
+    streams = null;
+    for (let i = 0; i < 5; i++) { log("collect " + collect()); await sleep(300); }
+    log("PHASE dropped");
+    await sleep(1000);
+    document.title = "DONE mic leak";
+  } catch (e) { document.title = "FAIL " + e.name + ": " + e.message; }
+})();
+</script></body></html>
