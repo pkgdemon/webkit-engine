@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!-- Copyright (C) 2026 Joseph Maloney. SPDX-License-Identifier: BSD-2-Clause -->
-<!-- WebRTC loopback in one page: a canvas video track and an oscillator audio track sent
+<!-- WebRTC loopback in one page: a canvas video track and an oscillator audio track (or, with
+     ?src=camera, the mock camera and microphone) sent
      from one RTCPeerConnection to another; check frames encoded/decoded and audio packets. -->
 <html><body><canvas id=c width=320 height=240></canvas><script>
 const log = m => console.log('webrtc: ' + m);
@@ -9,9 +10,16 @@ const fail = m => { log('FAIL ' + m); document.title = 'FAIL ' + m; };
   try {
     const c = document.getElementById('c'), g = c.getContext('2d'); let n = 0;
     setInterval(() => { g.fillStyle = 'hsl(' + (n++ * 7 % 360) + ',80%,50%)'; g.fillRect(0, 0, 320, 240); g.fillStyle = '#fff'; g.fillText(String(n), 20, 20); }, 33);
-    const stream = c.captureStream(30);
-    const ac = new AudioContext(); const o = ac.createOscillator(); const dst = ac.createMediaStreamDestination(); o.connect(dst); o.start();
-    stream.addTrack(dst.stream.getAudioTracks()[0]);
+    let stream;
+    if (new URLSearchParams(location.search).get('src') === 'camera') {
+      // Mock plugin devices (WKMEDIA_MOCK=1): camera + microphone.
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: { width: 640, height: 480 } });
+      log('camera ' + stream.getVideoTracks()[0].label + ', mic ' + stream.getAudioTracks()[0].label);
+    } else {
+      stream = c.captureStream(30);
+      const ac = new AudioContext(); const o = ac.createOscillator(); const dst = ac.createMediaStreamDestination(); o.connect(dst); o.start();
+      stream.addTrack(dst.stream.getAudioTracks()[0]);
+    }
     const a = new RTCPeerConnection(), b = new RTCPeerConnection();
     a.onicecandidate = e => e.candidate && b.addIceCandidate(e.candidate);
     b.onicecandidate = e => e.candidate && a.addIceCandidate(e.candidate);

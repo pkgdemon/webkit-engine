@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- Copyright (C) 2026 Joseph Maloney. SPDX-License-Identifier: BSD-2-Clause -->
 <!-- Capture with mock plugin devices (WKMEDIA_MOCK=1): enumerate, getUserMedia, getDisplayMedia. -->
-<html><body><script>
+<html><body style='margin:0'><div style='position:fixed;inset:0'></div><script>
 const log = m => console.log('capture: ' + m);
 const fail = m => { log('FAIL ' + m); document.title = 'FAIL ' + m; };
 (async () => {
@@ -19,6 +19,8 @@ const fail = m => { log('FAIL ' + m); document.title = 'FAIL ' + m; };
       for (let i = 0; i < 5; i++) { const f = await reader.read(); if (f.value) { frames++; f.value.close(); } }
       log('frames via processor ' + frames);
     }
+    log('waiting for a click (run-page RUN_PAGE_CLICK=1) for getDisplayMedia');
+    await new Promise(r => document.addEventListener('click', r, { once: true }));
     const d = await navigator.mediaDevices.getDisplayMedia({ video: true });
     const dt = d.getVideoTracks()[0];
     log('display ' + dt.label + ' ' + JSON.stringify(dt.getSettings()));
