@@ -100,13 +100,18 @@ if [ -n "${RUNTIME_PRESET:-}" ]; then
 	rt=$tc/sysroot/opt/webkit-runtime
 	bundle=$sdk/Libraries/wpe-webkit-2.0/runtime
 	say "bundling the runtime ($(sed -n 's/^COMMIT=//p' "$tc/RUNTIME-INFO" | cut -c1-10)) into Libraries/wpe-webkit-2.0/runtime"
-	mkdir -p "$bundle/gio/modules" "$bundle/gstreamer-1.0" "$bundle/libexec"
+	mkdir -p "$bundle/gio/modules"
 	# Shared libraries with their soname links; static archives stay behind.
 	(cd "$rt/lib" && find . -maxdepth 1 -name 'lib*.so*' \( -type f -o -type l \) | sed 's#^\./##' | tar -cf - -T -) |
 		tar -C "$bundle" -xf -
 	cp "$rt"/lib/gio/modules/*.so "$bundle/gio/modules/"
-	cp "$rt"/lib/gstreamer-1.0/*.so "$bundle/gstreamer-1.0/"
-	cp "$rt/libexec/gstreamer-1.0/gst-plugin-scanner" "$bundle/libexec/"
+	# GStreamer's plugins and scanner, if the runtime has GStreamer (a runtime
+	# for the libav engine alone has none).
+	if [ -d "$rt/lib/gstreamer-1.0" ]; then
+		mkdir -p "$bundle/gstreamer-1.0" "$bundle/libexec"
+		cp "$rt"/lib/gstreamer-1.0/*.so "$bundle/gstreamer-1.0/"
+		cp "$rt/libexec/gstreamer-1.0/gst-plugin-scanner" "$bundle/libexec/"
+	fi
 	find "$bundle" -type f | while IFS= read -r f; do
 		readelf -h "$f" >/dev/null 2>&1 && llvm-strip --strip-unneeded "$f"
 	done
@@ -257,7 +262,11 @@ if [ -n "${RUNTIME_PRESET:-}" ]; then
 	echo "# every glibc $libc_min or newer Linux with Mesa (or another EGL/GLES driver),"
 	echo "# Fontconfig, FreeType, xkbcommon, libepoxy, libdrm and ALSA provides. Its"
 	fi
+	if [ -d "${rt:-}/lib/gstreamer-1.0" ]; then
 	echo "# GLib, libsoup, GStreamer, FFmpeg and the rest are bundled in"
+	else
+	echo "# GLib, libsoup, FFmpeg and the rest are bundled in"
+	fi
 	echo "# Libraries/wpe-webkit-2.0/runtime (Documentation/RUNTIME-INFO)."
 	echo "#"
 	printf '%s\n' $external
