@@ -1,0 +1,430 @@
+From: Joseph Maloney
+Subject: [libav] A second WPE media engine on FFmpeg's libav*: build option and registration
+
+Phase 0 of the libav media work (webkit-on-gnustep/webkit-engine#35, epic
+#42). Adds USE_LIBAV, a media engine on FFmpeg's libavformat, libavcodec
+and libavutil, built next to GStreamer or alone.
+
+WebKit's own files get only small hooks:
+- OptionsWPE.cmake includes LibavDefinitions.cmake and LibavChecks.cmake;
+- GStreamerDependencies.cmake lets video and Web Audio build when either
+  GStreamer or libav is on;
+- PlatformWPE.cmake includes platform/Libav.cmake, our source list;
+- MediaPlayer.cpp registers the engine, the way Media Foundation is added;
+- a Libav entry in the two engine enums, their IPC serialization and one
+  switch in MediaPlayerPrivateRemote.cpp.
+
+Everything else is in new files under platform/graphics/libav. In this
+phase the engine is registered and links libav, but claims no types, so
+GStreamer keeps every load; playback arrives in phase 1 (#36).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/Source/WebCore/PlatformWPE.cmake b/Source/WebCore/PlatformWPE.cmake
+index e9345300..c909bc42 100644
+--- a/Source/WebCore/PlatformWPE.cmake
++++ b/Source/WebCore/PlatformWPE.cmake
+@@ -14,6 +14,10 @@ else ()
+     include(platform/GCrypt.cmake)
+ endif ()
+ 
++if (USE_LIBAV)
++    include(platform/Libav.cmake)
++endif ()
++
+ if (USE_EXTERNAL_HOLEPUNCH)
+     include(platform/HolePunch.cmake)
+ endif ()
+diff --git a/Source/WebCore/platform/Libav.cmake b/Source/WebCore/platform/Libav.cmake
+new file mode 100644
+index 00000000..efddd0cb
+--- /dev/null
++++ b/Source/WebCore/platform/Libav.cmake
+@@ -0,0 +1,17 @@
++# Copyright (C) 2026 Joseph Maloney
++# SPDX-License-Identifier: BSD-2-Clause
++#
++# Sources of the libav media engine. Everything it adds to WebCore is listed
++# here, so the hooks in WebKit's own files stay small.
++
++list(APPEND WebCore_PRIVATE_INCLUDE_DIRECTORIES
++    "${WEBCORE_DIR}/platform/graphics/libav"
++)
++
++list(APPEND WebCore_SOURCES
++    platform/graphics/libav/MediaPlayerPrivateLibav.cpp
++)
++
++list(APPEND WebCore_LIBRARIES
++    PkgConfig::LIBAV
++)
+diff --git a/Source/WebCore/platform/graphics/MediaPlayer.cpp b/Source/WebCore/platform/graphics/MediaPlayer.cpp
+index d0636a80..696d6933 100644
+--- a/Source/WebCore/platform/graphics/MediaPlayer.cpp
++++ b/Source/WebCore/platform/graphics/MediaPlayer.cpp
+@@ -82,6 +82,10 @@
+ #endif
+ #endif // USE(GSTREAMER)
+ 
++#if USE(LIBAV)
++#include "MediaPlayerPrivateLibav.h"
++#endif
++
+ #if USE(MEDIA_FOUNDATION)
+ #include "MediaPlayerPrivateMediaFoundation.h"
+ #endif
+@@ -350,6 +354,10 @@ static void buildMediaEnginesVector() WTF_REQUIRES_LOCK(mediaEngineVectorLock)
+     }
+ #endif
+ 
++#if USE(LIBAV)
++    MediaPlayerPrivateLibav::registerMediaEngine(addMediaEngine);
++#endif
++
+ #if USE(MEDIA_FOUNDATION)
+     MediaPlayerPrivateMediaFoundation::registerMediaEngine(addMediaEngine);
+ #endif
+diff --git a/Source/WebCore/platform/graphics/MediaPlayer.h b/Source/WebCore/platform/graphics/MediaPlayer.h
+index eb105aa8..c2b9f66a 100644
+--- a/Source/WebCore/platform/graphics/MediaPlayer.h
++++ b/Source/WebCore/platform/graphics/MediaPlayer.h
+@@ -177,6 +177,7 @@ enum class MediaPlayerType {
+     GStreamerMSE,
+     HolePunch,
+     WirelessPlayback,
++    Libav,
+     Remote
+ };
+ 
+diff --git a/Source/WebCore/platform/graphics/MediaPlayerEnums.h b/Source/WebCore/platform/graphics/MediaPlayerEnums.h
+index dc73d2c3..6f241907 100644
+--- a/Source/WebCore/platform/graphics/MediaPlayerEnums.h
++++ b/Source/WebCore/platform/graphics/MediaPlayerEnums.h
+@@ -95,6 +95,7 @@ enum class MediaPlayerMediaEngineIdentifier : uint8_t {
+     MockMSE,
+     CocoaWebM,
+     WirelessPlayback,
++    Libav,
+ };
+ 
+ enum class MediaPlayerWirelessPlaybackTargetType : uint8_t {
+diff --git a/Source/WebCore/platform/graphics/libav/MediaPlayerPrivateLibav.cpp b/Source/WebCore/platform/graphics/libav/MediaPlayerPrivateLibav.cpp
+new file mode 100644
+index 00000000..ae7020ae
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/libav/MediaPlayerPrivateLibav.cpp
+@@ -0,0 +1,123 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "MediaPlayerPrivateLibav.h"
++
++#if USE(LIBAV)
++
++#include "Logging.h"
++#include "MediaPlayer.h"
++#include <wtf/TZoneMallocInlines.h>
++
++extern "C" {
++#include <libavcodec/avcodec.h>
++#include <libavformat/avformat.h>
++#include <libavutil/avutil.h>
++}
++
++namespace WebCore {
++
++WTF_MAKE_TZONE_ALLOCATED_IMPL(MediaPlayerPrivateLibav);
++
++class MediaPlayerFactoryLibav final : public MediaPlayerFactory {
++    WTF_MAKE_TZONE_ALLOCATED(MediaPlayerFactoryLibav);
++    WTF_OVERRIDE_DELETE_FOR_CHECKED_PTR(MediaPlayerFactoryLibav);
++private:
++    MediaPlayerEnums::MediaEngineIdentifier identifier() const final { return MediaPlayerEnums::MediaEngineIdentifier::Libav; }
++
++    Ref<MediaPlayerPrivateInterface> createMediaEnginePlayer(MediaPlayer& player) const final
++    {
++        return adoptRef(*new MediaPlayerPrivateLibav(player));
++    }
++
++    void getSupportedTypes(HashSet<String>& types) const final
++    {
++        MediaPlayerPrivateLibav::getSupportedTypes(types);
++    }
++
++    MediaPlayer::SupportsType supportsTypeAndCodecs(const MediaEngineSupportParameters& parameters) const final
++    {
++        return MediaPlayerPrivateLibav::supportsType(parameters);
++    }
++};
++
++WTF_MAKE_TZONE_ALLOCATED_IMPL(MediaPlayerFactoryLibav);
++
++void MediaPlayerPrivateLibav::registerMediaEngine(MediaEngineRegistrar registrar)
++{
++    RELEASE_LOG(Media, "libav media engine registered: libavformat %u.%u.%u, libavcodec %u.%u.%u",
++        AV_VERSION_MAJOR(avformat_version()), AV_VERSION_MINOR(avformat_version()), AV_VERSION_MICRO(avformat_version()),
++        AV_VERSION_MAJOR(avcodec_version()), AV_VERSION_MINOR(avcodec_version()), AV_VERSION_MICRO(avcodec_version()));
++    registrar(makeUnique<MediaPlayerFactoryLibav>());
++}
++
++void MediaPlayerPrivateLibav::getSupportedTypes(HashSet<String>& types)
++{
++    // Phase 0 plays nothing, so it claims nothing.
++    types.clear();
++}
++
++MediaPlayer::SupportsType MediaPlayerPrivateLibav::supportsType(const MediaEngineSupportParameters&)
++{
++    return MediaPlayer::SupportsType::IsNotSupported;
++}
++
++MediaPlayerPrivateLibav::MediaPlayerPrivateLibav(MediaPlayer& player)
++    : m_player(player)
++{
++}
++
++MediaPlayerPrivateLibav::~MediaPlayerPrivateLibav() = default;
++
++void MediaPlayerPrivateLibav::failLoad()
++{
++    m_networkState = MediaPlayer::NetworkState::FormatError;
++    if (RefPtr player = m_player.get())
++        player->networkStateChanged();
++}
++
++void MediaPlayerPrivateLibav::load(const String&)
++{
++    failLoad();
++}
++
++#if ENABLE(MEDIA_SOURCE)
++void MediaPlayerPrivateLibav::load(const URL&, const LoadOptions&, MediaSourcePrivateClient&)
++{
++    failLoad();
++}
++#endif
++
++#if ENABLE(MEDIA_STREAM)
++void MediaPlayerPrivateLibav::load(MediaStreamPrivate&)
++{
++    failLoad();
++}
++#endif
++
++} // namespace WebCore
++
++#endif // USE(LIBAV)
+diff --git a/Source/WebCore/platform/graphics/libav/MediaPlayerPrivateLibav.h b/Source/WebCore/platform/graphics/libav/MediaPlayerPrivateLibav.h
+new file mode 100644
+index 00000000..65ab456e
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/libav/MediaPlayerPrivateLibav.h
+@@ -0,0 +1,98 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if USE(LIBAV)
++
++#include "ColorSpace.h"
++#include "MediaPlayerPrivate.h"
++#include "PlatformTimeRanges.h"
++#include <wtf/RefCounted.h>
++#include <wtf/TZoneMalloc.h>
++#include <wtf/WeakPtr.h>
++
++namespace WebCore {
++
++// The media engine on FFmpeg's libav* libraries. Phase 0: the engine is
++// registered and answers type queries, but plays nothing yet, so it claims no
++// types and GStreamer (when built) keeps every load.
++class MediaPlayerPrivateLibav final
++    : public MediaPlayerPrivateInterface
++    , public RefCounted<MediaPlayerPrivateLibav> {
++    WTF_MAKE_TZONE_ALLOCATED(MediaPlayerPrivateLibav);
++public:
++    void ref() const final { RefCounted::ref(); }
++    void deref() const final { RefCounted::deref(); }
++
++    explicit MediaPlayerPrivateLibav(MediaPlayer&);
++    ~MediaPlayerPrivateLibav();
++
++    static void registerMediaEngine(MediaEngineRegistrar);
++    static void getSupportedTypes(HashSet<String>&);
++    static MediaPlayer::SupportsType supportsType(const MediaEngineSupportParameters&);
++
++    constexpr MediaPlayerType mediaPlayerType() const final { return MediaPlayerType::Libav; }
++
++    void load(const String&) final;
++#if ENABLE(MEDIA_SOURCE)
++    void load(const URL&, const LoadOptions&, MediaSourcePrivateClient&) final;
++#endif
++#if ENABLE(MEDIA_STREAM)
++    void load(MediaStreamPrivate&) final;
++#endif
++    void cancelLoad() final { }
++
++    void play() final { }
++    void pause() final { }
++    bool paused() const final { return true; }
++
++    FloatSize naturalSize() const final { return { }; }
++    bool hasVideo() const final { return false; }
++    bool hasAudio() const final { return false; }
++
++    void setPageIsVisible(bool) final { }
++
++    Ref<MediaTimePromise> seekToTarget(const SeekTarget&) final { return MediaTimePromise::createAndResolve(MediaTime::zeroTime()); }
++
++    MediaPlayer::NetworkState networkState() const final { return m_networkState; }
++    MediaPlayer::ReadyState readyState() const final { return MediaPlayer::ReadyState::HaveNothing; }
++
++    const PlatformTimeRanges& buffered() const final { return PlatformTimeRanges::emptyRanges(); }
++    bool didLoadingProgress() const final { return false; }
++
++    void paint(GraphicsContext&, const FloatRect&) final { }
++    ColorSpace colorSpace() final { return ColorSpace::SRGB(); }
++
++private:
++    void failLoad();
++
++    ThreadSafeWeakPtr<MediaPlayer> m_player;
++    MediaPlayer::NetworkState m_networkState { MediaPlayer::NetworkState::Empty };
++};
++
++} // namespace WebCore
++
++#endif // USE(LIBAV)
+diff --git a/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in b/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in
+index fa1ad803..f9148e96 100644
+--- a/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in
++++ b/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in
+@@ -3319,7 +3319,8 @@ enum class WebCore::MediaPlayerMediaEngineIdentifier : uint8_t {
+     MediaFoundation,
+     MockMSE,
+     CocoaWebM,
+-    WirelessPlayback
++    WirelessPlayback,
++    Libav
+ };
+ 
+ enum class WebCore::MediaPlayerWirelessPlaybackTargetType : uint8_t {
+diff --git a/Source/WebKit/WebProcess/GPU/media/MediaPlayerPrivateRemote.cpp b/Source/WebKit/WebProcess/GPU/media/MediaPlayerPrivateRemote.cpp
+index 33973b6a..c601a233 100644
+--- a/Source/WebKit/WebProcess/GPU/media/MediaPlayerPrivateRemote.cpp
++++ b/Source/WebKit/WebProcess/GPU/media/MediaPlayerPrivateRemote.cpp
+@@ -1735,6 +1735,7 @@ bool MediaPlayerPrivateRemote::supportsLinearMediaPlayer() const
+     case MediaPlayerMediaEngineIdentifier::MediaFoundation:
+     case MediaPlayerMediaEngineIdentifier::MockMSE:
+     case MediaPlayerMediaEngineIdentifier::WirelessPlayback:
++    case MediaPlayerMediaEngineIdentifier::Libav:
+         return false;
+     }
+ 
+diff --git a/Source/cmake/GStreamerDependencies.cmake b/Source/cmake/GStreamerDependencies.cmake
+index 6eba3f96..41ec2960 100644
+--- a/Source/cmake/GStreamerDependencies.cmake
++++ b/Source/cmake/GStreamerDependencies.cmake
+@@ -1,6 +1,10 @@
+ WEBKIT_OPTION_DEPEND(ENABLE_SPEECH_SYNTHESIS USE_GSTREAMER)
+-WEBKIT_OPTION_DEPEND(ENABLE_VIDEO USE_GSTREAMER)
+-WEBKIT_OPTION_DEPEND(ENABLE_WEB_AUDIO USE_GSTREAMER)
++# With the libav engine (LibavDefinitions.cmake), video and Web Audio need
++# GStreamer or libav, not GStreamer alone.
++if (NOT USE_LIBAV)
++    WEBKIT_OPTION_DEPEND(ENABLE_VIDEO USE_GSTREAMER)
++    WEBKIT_OPTION_DEPEND(ENABLE_WEB_AUDIO USE_GSTREAMER)
++endif ()
+ WEBKIT_OPTION_DEPEND(ENABLE_WEB_CODECS USE_GSTREAMER)
+ WEBKIT_OPTION_DEPEND(USE_GSTREAMER_GL ENABLE_VIDEO)
+ WEBKIT_OPTION_DEPEND(USE_GSTREAMER_MPEGTS ENABLE_VIDEO)
+diff --git a/Source/cmake/LibavChecks.cmake b/Source/cmake/LibavChecks.cmake
+new file mode 100644
+index 00000000..c1498129
+--- /dev/null
++++ b/Source/cmake/LibavChecks.cmake
+@@ -0,0 +1,7 @@
++# Copyright (C) 2026 Joseph Maloney
++# SPDX-License-Identifier: BSD-2-Clause
++
++if (USE_LIBAV)
++    find_package(PkgConfig REQUIRED)
++    pkg_check_modules(LIBAV REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil)
++endif ()
+diff --git a/Source/cmake/LibavDefinitions.cmake b/Source/cmake/LibavDefinitions.cmake
+new file mode 100644
+index 00000000..5979005b
+--- /dev/null
++++ b/Source/cmake/LibavDefinitions.cmake
+@@ -0,0 +1,8 @@
++# Copyright (C) 2026 Joseph Maloney
++# SPDX-License-Identifier: BSD-2-Clause
++#
++# A second media engine for WPE on FFmpeg's libav* libraries. It can be built
++# next to GStreamer, or alone: with USE_LIBAV on, video and Web Audio no longer
++# need GStreamer (see GStreamerDependencies.cmake).
++
++WEBKIT_OPTION_DEFINE(USE_LIBAV "Whether to enable the media engine on FFmpeg's libav* libraries" PRIVATE OFF)
+diff --git a/Source/cmake/OptionsWPE.cmake b/Source/cmake/OptionsWPE.cmake
+index 5f2f8173..4cfb3430 100644
+--- a/Source/cmake/OptionsWPE.cmake
++++ b/Source/cmake/OptionsWPE.cmake
+@@ -45,6 +45,7 @@ WEBKIT_OPTION_BEGIN()
+ SET_AND_EXPOSE_TO_BUILD(ENABLE_DEVELOPER_MODE ${DEVELOPER_MODE})
+ 
+ include(GStreamerDefinitions)
++include(LibavDefinitions)
+ include(FindGLibCompileResources)
+ 
+ # Public options shared with other WebKit ports. Do not add any options here
+@@ -547,3 +548,4 @@ set(WPEWebProcessExtension_Uninstalled_PKGCONFIG_FILE ${CMAKE_BINARY_DIR}/${WPE_
+ 
+ include(BubblewrapSandboxChecks)
+ include(GStreamerChecks)
++include(LibavChecks)

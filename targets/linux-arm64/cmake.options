@@ -26,6 +26,9 @@
 
 # Media and WebRTC: always on (GStreamer, libwebrtc)
 -DUSE_GSTREAMER=ON
+# The libav media engine (patch 0017), built next to GStreamer until it
+# takes over each media area (webkit-engine#42).
+-DUSE_LIBAV=ON
 -DENABLE_VIDEO=ON
 -DENABLE_WEB_AUDIO=ON
 -DENABLE_MEDIA_SOURCE=ON
