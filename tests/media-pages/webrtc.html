@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<!-- Copyright (C) 2026 Joseph Maloney. SPDX-License-Identifier: BSD-2-Clause -->
+<!-- WebRTC loopback in one page: a canvas video track and an oscillator audio track sent
+     from one RTCPeerConnection to another; check frames encoded/decoded and audio packets. -->
+<html><body><canvas id=c width=320 height=240></canvas><script>
+const log = m => console.log('webrtc: ' + m);
+const fail = m => { log('FAIL ' + m); document.title = 'FAIL ' + m; };
+(async () => {
+  try {
+    const c = document.getElementById('c'), g = c.getContext('2d'); let n = 0;
+    setInterval(() => { g.fillStyle = 'hsl(' + (n++ * 7 % 360) + ',80%,50%)'; g.fillRect(0, 0, 320, 240); g.fillStyle = '#fff'; g.fillText(String(n), 20, 20); }, 33);
+    const stream = c.captureStream(30);
+    const ac = new AudioContext(); const o = ac.createOscillator(); const dst = ac.createMediaStreamDestination(); o.connect(dst); o.start();
+    stream.addTrack(dst.stream.getAudioTracks()[0]);
+    const a = new RTCPeerConnection(), b = new RTCPeerConnection();
+    a.onicecandidate = e => e.candidate && b.addIceCandidate(e.candidate);
+    b.onicecandidate = e => e.candidate && a.addIceCandidate(e.candidate);
+    const got = [];
+    b.ontrack = e => { got.push(e.track.kind); log('remote ' + e.track.kind); };
+    stream.getTracks().forEach(t => a.addTrack(t, stream));
+    await a.setLocalDescription(); await b.setRemoteDescription(a.localDescription);
+    await b.setLocalDescription(); await a.setRemoteDescription(b.localDescription);
+    await new Promise(r => setTimeout(r, 6000));
+    let enc = 0, dec = 0, apk = 0, codec = '';
+    (await a.getStats()).forEach(s => { if (s.type === 'outbound-rtp' && s.kind === 'video') enc = s.framesEncoded; });
+    const bs = await b.getStats();
+    bs.forEach(s => { if (s.type === 'inbound-rtp' && s.kind === 'video') { dec = s.framesDecoded; codec = s.codecId; }
+                      if (s.type === 'inbound-rtp' && s.kind === 'audio') apk = s.packetsReceived; });
+    bs.forEach(s => { if (s.id === codec) codec = s.mimeType; });
+    log('state ' + a.connectionState + ' encoded ' + enc + ' decoded ' + dec + ' codec ' + codec + ' audio packets ' + apk + ' tracks ' + got);
+    if (dec < 30) return fail('video frames decoded ' + dec + ' (encoded ' + enc + ')');
+    if (apk < 50) return fail('audio packets ' + apk);
+    document.title = 'DONE webrtc ' + codec + ' decoded=' + dec + ' audio=' + apk;
+  } catch (e) { fail(String(e)); }
+})();
+</script></body></html>

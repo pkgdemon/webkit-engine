@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<!-- Copyright (C) 2026 Joseph Maloney. SPDX-License-Identifier: BSD-2-Clause -->
+<!-- Web Audio: decodeAudioData (mp3, ogg, wav), an offline render through an HRTF panner
+     and an analyser (FFT), and a live context whose clock advances (output: test sink). -->
+<html><body><script>
+const log = m => console.log('webaudio: ' + m);
+const fail = m => { log('FAIL ' + m); document.title = 'FAIL ' + m; };
+(async () => {
+  try {
+    const out = [];
+    const off = new OfflineAudioContext(2, 48000, 48000);
+    for (const f of ['tone.mp3', 'tone.ogg', 'tone.wav']) {
+      const buf = await off.decodeAudioData(await (await fetch(f)).arrayBuffer());
+      const d = buf.getChannelData(0); let peak = 0; for (const s of d) peak = Math.max(peak, Math.abs(s));
+      log(f + ' ' + buf.duration.toFixed(2) + ' s ' + buf.sampleRate + ' Hz peak ' + peak.toFixed(2));
+      if (buf.duration < 3.9 || peak < 0.1) return fail('decode ' + f);
+      out.push(f);
+    }
+    const osc = off.createOscillator(); osc.frequency.value = 440;
+    const pan = off.createPanner(); pan.panningModel = 'HRTF'; pan.positionX.value = 1;
+    const an = off.createAnalyser(); an.fftSize = 2048;
+    osc.connect(pan).connect(an).connect(off.destination); osc.start();
+    const r = await off.startRendering();
+    const L = r.getChannelData(0), R = r.getChannelData(1); let pl = 0, pr = 0;
+    for (let i = 0; i < L.length; i++) { pl = Math.max(pl, Math.abs(L[i])); pr = Math.max(pr, Math.abs(R[i])); }
+    log('HRTF render peak L ' + pl.toFixed(3) + ' R ' + pr.toFixed(3));
+    if (pl < 0.01 || pr < 0.01 || pr <= pl) return fail('HRTF render (right should be louder)');
+    const bins = new Float32Array(an.frequencyBinCount); an.getFloatFrequencyData(bins);
+    let best = 0; for (let i = 1; i < bins.length; i++) if (bins[i] > bins[best]) best = i;
+    const hz = best * 48000 / an.fftSize; log('analyser peak at ' + hz.toFixed(0) + ' Hz');
+    if (Math.abs(hz - 440) > 50) return fail('analyser peak ' + hz);
+    const ctx = new AudioContext();
+    const o2 = ctx.createOscillator(), g = ctx.createGain(); g.gain.value = 0.1; o2.connect(g).connect(ctx.destination); o2.start();
+    await ctx.resume();
+    const t0 = ctx.currentTime; await new Promise(r => setTimeout(r, 1500)); const t1 = ctx.currentTime;
+    log('live context ' + ctx.state + ' ' + ctx.sampleRate + ' Hz advanced ' + (t1 - t0).toFixed(2) + ' s');
+    if (t1 - t0 < 1.0) return fail('live clock advanced only ' + (t1 - t0));
+    document.title = 'DONE webaudio decode+hrtf+fft+live';
+  } catch (e) { fail(String(e)); }
+})();
+</script></body></html>
