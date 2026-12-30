@@ -1,0 +1,3673 @@
+From: Joseph Maloney
+Subject: [libav] Web Audio on libav, and AudioOutputLibav (phase 2, #37)
+
+AudioOutputLibav, an OS-neutral pull-model output (OSS, ALSA by dlopen, null and WAV test sinks, a seam for media plugins); AudioDestination, decodeAudioData, FFTFrame (av_tx) and the media element source on libav, under USE_LIBAV_WEBAUDIO (forced on when GStreamer is off).
+
+- libav: AudioOutputLibav, a pull-model audio output on OSS, ALSA (dlopen) and test sinks
+- libav audio: in-memory decoder, av_tx FFT and a standalone test
+- libav: Web Audio on libav (USE_LIBAV_WEBAUDIO), GStreamer not used
+- libav audio test: decode WebKit test media and HRTF resources
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/Source/WebCore/platform/Libav.cmake b/Source/WebCore/platform/Libav.cmake
+index efddd0cbd..0bd9fe30f 100644
+--- a/Source/WebCore/platform/Libav.cmake
++++ b/Source/WebCore/platform/Libav.cmake
+@@ -15,3 +15,5 @@ list(APPEND WebCore_SOURCES
+ list(APPEND WebCore_LIBRARIES
+     PkgConfig::LIBAV
+ )
++
++include(platform/LibavAudio.cmake)
+diff --git a/Source/WebCore/platform/LibavAudio.cmake b/Source/WebCore/platform/LibavAudio.cmake
+new file mode 100644
+index 000000000..25ca463f9
+--- /dev/null
++++ b/Source/WebCore/platform/LibavAudio.cmake
+@@ -0,0 +1,44 @@
++# Copyright (C) 2026 Joseph Maloney
++# SPDX-License-Identifier: BSD-2-Clause
++#
++# Audio of the libav media engine: the audio output shared by media playback and
++# Web Audio, and (with USE_LIBAV_WEBAUDIO, see LibavDefinitions.cmake) the Web Audio
++# platform layer on libav instead of GStreamer.
++
++list(APPEND WebCore_PRIVATE_INCLUDE_DIRECTORIES
++    "${WEBCORE_DIR}/platform/audio/libav"
++)
++
++list(APPEND WebCore_SOURCES
++    platform/audio/libav/AudioOutputLibav.cpp
++    platform/audio/libav/LibavAudioSink.cpp
++    platform/audio/libav/LibavAudioSinkALSA.cpp
++    platform/audio/libav/LibavAudioSinkOSS.cpp
++    platform/audio/libav/LibavAudioDecoder.cpp
++    platform/audio/libav/LibavAudioStream.cpp
++    platform/audio/libav/LibavFFT.cpp
++)
++
++if (ENABLE_WEB_AUDIO)
++    # MediaElementAudioSourceNode input from the libav media player.
++    list(APPEND WebCore_SOURCES
++        platform/audio/libav/AudioSourceProviderLibav.cpp
++    )
++endif ()
++
++# These implement platform functions (AudioDestination::create, FFTFrame,
++# createBusFromInMemoryAudioFile) that GStreamer also implements; with
++# USE_LIBAV_WEBAUDIO on, GStreamer's copies compile to nothing.
++if (ENABLE_WEB_AUDIO AND USE_LIBAV_WEBAUDIO)
++    list(APPEND WebCore_SOURCES
++        platform/audio/libav/AudioBusLibav.cpp
++        platform/audio/libav/AudioDestinationLibav.cpp
++        platform/audio/libav/AudioFileReaderLibav.cpp
++        platform/audio/libav/FFTFrameLibav.cpp
++    )
++endif ()
++
++# ALSA is loaded with dlopen() on Linux.
++list(APPEND WebCore_LIBRARIES
++    ${CMAKE_DL_LIBS}
++)
+diff --git a/Source/WebCore/platform/audio/FFTFrame.h b/Source/WebCore/platform/audio/FFTFrame.h
+index 3e11c47e3..bb8cb64a9 100644
+--- a/Source/WebCore/platform/audio/FFTFrame.h
++++ b/Source/WebCore/platform/audio/FFTFrame.h
+@@ -31,9 +31,9 @@
+ 
+ #include "AudioArray.h"
+ 
+-#if USE(GSTREAMER)
++#if USE(GSTREAMER) && !USE(LIBAV_WEBAUDIO)
+ #include "GUniquePtrGStreamer.h"
+-#endif // USE(GSTREAMER)
++#endif // USE(GSTREAMER) && !USE(LIBAV_WEBAUDIO)
+ 
+ #if USE(ACCELERATE)
+ #include <Accelerate/Accelerate.h>
+@@ -46,6 +46,10 @@
+ 
+ namespace WebCore {
+ 
++#if USE(LIBAV_WEBAUDIO)
++class LibavFFT;
++#endif
++
+ // Defines the interface for an "FFT frame", an object which is able to perform a forward
+ // and reverse FFT, internally storing the resultant frequency-domain data.
+ 
+@@ -105,7 +109,9 @@ private:
+     DSPSplitComplex m_frame;
+ #endif
+ 
+-#if USE(GSTREAMER)
++#if USE(LIBAV_WEBAUDIO)
++    std::unique_ptr<LibavFFT> m_libavFFT;
++#elif USE(GSTREAMER)
+     GUniquePtr<GstFFTF32> m_fft;
+     GUniquePtr<GstFFTF32> m_inverseFft;
+     Vector<GstFFTF32Complex> m_complexData;
+diff --git a/Source/WebCore/platform/audio/gstreamer/AudioDestinationGStreamer.cpp b/Source/WebCore/platform/audio/gstreamer/AudioDestinationGStreamer.cpp
+index bc6ab80c2..67c3f2983 100644
+--- a/Source/WebCore/platform/audio/gstreamer/AudioDestinationGStreamer.cpp
++++ b/Source/WebCore/platform/audio/gstreamer/AudioDestinationGStreamer.cpp
+@@ -19,7 +19,7 @@
+ 
+ #include "config.h"
+ 
+-#if ENABLE(WEB_AUDIO)
++#if ENABLE(WEB_AUDIO) && !USE(LIBAV_WEBAUDIO)
+ 
+ #include "AudioDestinationGStreamer.h"
+ 
+@@ -446,4 +446,4 @@ void AudioDestinationGStreamer::notifyIsPlaying(bool isPlaying)
+ 
+ } // namespace WebCore
+ 
+-#endif // ENABLE(WEB_AUDIO)
++#endif // ENABLE(WEB_AUDIO) && !USE(LIBAV_WEBAUDIO)
+diff --git a/Source/WebCore/platform/audio/gstreamer/AudioFileReaderGStreamer.cpp b/Source/WebCore/platform/audio/gstreamer/AudioFileReaderGStreamer.cpp
+index 62ef21a0a..fcf55e09e 100644
+--- a/Source/WebCore/platform/audio/gstreamer/AudioFileReaderGStreamer.cpp
++++ b/Source/WebCore/platform/audio/gstreamer/AudioFileReaderGStreamer.cpp
+@@ -20,7 +20,7 @@
+ #include "config.h"
+ #include "AudioFileReader.h"
+ 
+-#if ENABLE(WEB_AUDIO)
++#if ENABLE(WEB_AUDIO) && !USE(LIBAV_WEBAUDIO)
+ 
+ #include "AudioBus.h"
+ #include "GStreamerCommon.h"
+@@ -478,4 +478,4 @@ RefPtr<AudioBus> createBusFromInMemoryAudioFile(std::span<const uint8_t> data, b
+ 
+ } // WebCore
+ 
+-#endif // ENABLE(WEB_AUDIO)
++#endif // ENABLE(WEB_AUDIO) && !USE(LIBAV_WEBAUDIO)
+diff --git a/Source/WebCore/platform/audio/gstreamer/FFTFrameGStreamer.cpp b/Source/WebCore/platform/audio/gstreamer/FFTFrameGStreamer.cpp
+index 4f573b856..5b954c204 100644
+--- a/Source/WebCore/platform/audio/gstreamer/FFTFrameGStreamer.cpp
++++ b/Source/WebCore/platform/audio/gstreamer/FFTFrameGStreamer.cpp
+@@ -20,7 +20,7 @@
+ 
+ #include "config.h"
+ 
+-#if USE(GSTREAMER) && ENABLE(WEB_AUDIO)
++#if USE(GSTREAMER) && ENABLE(WEB_AUDIO) && !USE(LIBAV_WEBAUDIO)
+ 
+ #include "FFTFrame.h"
+ 
+@@ -127,4 +127,4 @@ int FFTFrame::maxFFTSize()
+ 
+ } // namespace WebCore
+ 
+-#endif // USE(GSTREAMER) && ENABLE(WEB_AUDIO)
++#endif // USE(GSTREAMER) && ENABLE(WEB_AUDIO) && !USE(LIBAV_WEBAUDIO)
+diff --git a/Source/WebCore/platform/audio/gstreamer/WebKitWebAudioSourceGStreamer.cpp b/Source/WebCore/platform/audio/gstreamer/WebKitWebAudioSourceGStreamer.cpp
+index fee6b2e03..582e108f9 100644
+--- a/Source/WebCore/platform/audio/gstreamer/WebKitWebAudioSourceGStreamer.cpp
++++ b/Source/WebCore/platform/audio/gstreamer/WebKitWebAudioSourceGStreamer.cpp
+@@ -21,7 +21,7 @@
+ 
+ #include "WebKitWebAudioSourceGStreamer.h"
+ 
+-#if ENABLE(WEB_AUDIO) && USE(GSTREAMER)
++#if ENABLE(WEB_AUDIO) && USE(GSTREAMER) && !USE(LIBAV_WEBAUDIO)
+ 
+ #include "AudioBus.h"
+ #include "AudioDestinationGStreamer.h"
+@@ -515,4 +515,4 @@ GstClockTime webkitWebAudioSourceGetOutputLatency(WebKitWebAudioSrc* src)
+ 
+ #undef GST_CAT_DEFAULT
+ 
+-#endif // ENABLE(WEB_AUDIO) && USE(GSTREAMER)
++#endif // ENABLE(WEB_AUDIO) && USE(GSTREAMER) && !USE(LIBAV_WEBAUDIO)
+diff --git a/Source/WebCore/platform/audio/libav/AudioBusLibav.cpp b/Source/WebCore/platform/audio/libav/AudioBusLibav.cpp
+new file mode 100644
+index 000000000..e6f7577ab
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/AudioBusLibav.cpp
+@@ -0,0 +1,52 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++
++// With GLib (GTK, WPE) AudioBusGLib.cpp loads the built-in audio resources (HRTF impulse
++// responses, Composite.wav) from GResource at /org/webkit{gtk,wpe}/resources/audio, and it
++// already decodes them with createBusFromInMemoryAudioFile(), which is libav's here. This
++// file is only for a port without GLib.
++#if ENABLE(WEB_AUDIO) && USE(LIBAV_WEBAUDIO) && !USE(GLIB)
++
++#include "AudioBus.h"
++
++#include "AudioFileReader.h"
++#include "PlatformResource.h"
++#include "SharedBuffer.h"
++
++namespace WebCore {
++
++RefPtr<AudioBus> AudioBus::loadPlatformResource(StringView name, float sampleRate)
++{
++    RefPtr data = WebCore::loadPlatformResource(name, "wav"_s);
++    if (!data)
++        return nullptr;
++    return createBusFromInMemoryAudioFile(data->span(), false, sampleRate);
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(WEB_AUDIO) && USE(LIBAV_WEBAUDIO) && !USE(GLIB)
+diff --git a/Source/WebCore/platform/audio/libav/AudioDestinationLibav.cpp b/Source/WebCore/platform/audio/libav/AudioDestinationLibav.cpp
+new file mode 100644
+index 000000000..c963f350e
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/AudioDestinationLibav.cpp
+@@ -0,0 +1,182 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "AudioDestinationLibav.h"
++
++#if ENABLE(WEB_AUDIO) && USE(LIBAV_WEBAUDIO)
++
++#include "AudioBus.h"
++#include "LibavAudioSink.h"
++#include "Logging.h"
++#include <wtf/MainThread.h>
++#include <wtf/MonotonicTime.h>
++#include <wtf/TZoneMallocInlines.h>
++#include <wtf/text/StringToIntegerConversion.h>
++
++namespace WebCore {
++
++WTF_MAKE_TZONE_ALLOCATED_IMPL(AudioDestinationLibav);
++
++// Frames handed to AudioDestinationResampler at a time; device periods are usually shorter.
++static constexpr size_t maximumChunkFrames = 4096;
++
++Ref<AudioDestination> AudioDestination::create(const CreationOptions& options)
++{
++    // FIXME: live input (numberOfInputChannels) is phase 4 (capture).
++    if (options.numberOfInputChannels)
++        WTFLogAlways("AudioDestination::create(%u, %u, %f) - unhandled input channels", options.numberOfInputChannels, options.numberOfOutputChannels, options.sampleRate);
++    return AudioDestinationLibav::create(options);
++}
++
++float AudioDestination::hardwareSampleRate()
++{
++    // The OSS and ALSA outputs convert any rate; 48 kHz is what nearly all hardware runs at,
++    // so it avoids a conversion. WEBKIT_LIBAV_AUDIO_RATE overrides it.
++    static float rate = [] {
++        if (const char* value = getenv("WEBKIT_LIBAV_AUDIO_RATE")) {
++            if (auto parsed = parseInteger<unsigned>(StringView::fromLatin1(value)); parsed && *parsed >= 8000 && *parsed <= 384000)
++                return static_cast<float>(*parsed);
++        }
++        return 48000.0f;
++    }();
++    return rate;
++}
++
++unsigned long AudioDestination::maxChannelCount()
++{
++    // Devices are opened stereo-or-what-they-take and libswresample remixes; report stereo.
++    return 2;
++}
++
++Ref<AudioDestinationLibav> AudioDestinationLibav::create(const CreationOptions& options)
++{
++    return adoptRef(*new AudioDestinationLibav(options));
++}
++
++AudioDestinationLibav::AudioDestinationLibav(const CreationOptions& options)
++    : AudioDestinationResampler(options, options.sampleRate)
++    , m_planarFrames(maximumChunkFrames)
++{
++    m_planar.grow(m_planarFrames * options.numberOfOutputChannels);
++}
++
++AudioDestinationLibav::~AudioDestinationLibav()
++{
++    // Join the output thread before the members it uses go away.
++    m_output = nullptr;
++}
++
++std::unique_ptr<AudioOutputLibav> AudioDestinationLibav::createOutput(bool silent)
++{
++    if (silent)
++        return AudioOutputLibav::create(*this, sampleRate(), numberOfOutputChannels(), createLibavAudioSinkNull());
++    return AudioOutputLibav::create(*this, sampleRate(), numberOfOutputChannels());
++}
++
++void AudioDestinationLibav::startRendering(CompletionHandler<void(bool)>&& completionHandler)
++{
++    ASSERT(isMainThread());
++    if (!m_output)
++        m_output = createOutput(isSilent());
++    bool success = m_output && m_output->start();
++    if (success)
++        setIsPlaying(true);
++    callOnMainThread([completionHandler = WTF::move(completionHandler), success]() mutable {
++        completionHandler(success);
++    });
++}
++
++void AudioDestinationLibav::stopRendering(CompletionHandler<void(bool)>&& completionHandler)
++{
++    ASSERT(isMainThread());
++    if (m_output)
++        m_output->stop();
++    setIsPlaying(false);
++    callOnMainThread([completionHandler = WTF::move(completionHandler)]() mutable {
++        completionHandler(true);
++    });
++}
++
++void AudioDestinationLibav::setSinkId(const String& persistentDeviceId, bool isSilent, CompletionHandler<void(bool)>&& completionHandler)
++{
++    ASSERT(isMainThread());
++    bool wasRunning = m_output && m_output->isRunning();
++    if (!m_output || isSilent == this->isSilent()) {
++        // Nothing open yet (startRendering() opens the chosen sink), or no change.
++        setSinkSelection(persistentDeviceId, isSilent);
++        completionHandler(true);
++        return;
++    }
++    if (m_output)
++        m_output->stop();
++    auto output = createOutput(isSilent);
++    if (!output) {
++        // Keep the previous routing.
++        if (wasRunning)
++            m_output->start();
++        completionHandler(false);
++        return;
++    }
++    m_output = WTF::move(output);
++    setSinkSelection(persistentDeviceId, isSilent);
++    if (wasRunning)
++        m_output->start();
++    completionHandler(true);
++}
++
++MediaTime AudioDestinationLibav::outputLatency() const
++{
++    return m_output ? m_output->latency() : MediaTime::zeroTime();
++}
++
++size_t AudioDestinationLibav::render(float* interleaved, size_t frames)
++{
++    ASSERT(!isMainThread());
++    unsigned channels = numberOfOutputChannels();
++    auto planar = m_planar.mutableSpan();
++    auto output = unsafeMakeSpan(interleaved, frames * channels);
++    size_t done = 0;
++    while (done < frames) {
++        size_t count = std::min(frames - done, m_planarFrames);
++        for (unsigned channel = 0; channel < channels; ++channel)
++            m_outputBus->setChannelMemory(channel, planar.subspan(channel * m_planarFrames, count));
++
++        // Take what the graph rendered earlier, then ask it to refill the FIFO.
++        size_t framesToRender = pullRendered(count);
++        AudioDestinationResampler::render(m_output->position().toDouble(), MonotonicTime::now(), framesToRender);
++
++        for (size_t frame = 0; frame < count; ++frame) {
++            for (unsigned channel = 0; channel < channels; ++channel)
++                output[(done + frame) * channels + channel] = planar[channel * m_planarFrames + frame];
++        }
++        done += count;
++    }
++    return frames;
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(WEB_AUDIO) && USE(LIBAV_WEBAUDIO)
+diff --git a/Source/WebCore/platform/audio/libav/AudioDestinationLibav.h b/Source/WebCore/platform/audio/libav/AudioDestinationLibav.h
+new file mode 100644
+index 000000000..137f9268e
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/AudioDestinationLibav.h
+@@ -0,0 +1,73 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(WEB_AUDIO) && USE(LIBAV_WEBAUDIO)
++
++#include "AudioDestinationResampler.h"
++#include "AudioOutputLibav.h"
++#include <wtf/TZoneMalloc.h>
++#include <wtf/ThreadSafeRefCounted.h>
++#include <wtf/Vector.h>
++
++namespace WebCore {
++
++// Web Audio's destination on AudioOutputLibav. AudioDestinationResampler supplies the FIFO
++// between the render quantum (128 frames) and the device period, and the AudioWorklet
++// hand-off; AudioOutputLibav converts to the device rate when it differs.
++class AudioDestinationLibav final : public AudioDestinationResampler, public AudioOutputLibav::Client, public ThreadSafeRefCounted<AudioDestinationLibav, WTF::DestructionThread::Main> {
++    WTF_MAKE_TZONE_ALLOCATED(AudioDestinationLibav);
++public:
++    static Ref<AudioDestinationLibav> create(const CreationOptions&);
++    virtual ~AudioDestinationLibav();
++
++    void ref() const final { ThreadSafeRefCounted<AudioDestinationLibav, WTF::DestructionThread::Main>::ref(); }
++    void deref() const final { ThreadSafeRefCounted<AudioDestinationLibav, WTF::DestructionThread::Main>::deref(); }
++
++    // Only the silent sink choice is honored: there is no device enumeration yet, so any
++    // device id means the default output.
++    void setSinkId(const String& persistentDeviceId, bool isSilent, CompletionHandler<void(bool)>&&) final;
++    MediaTime outputLatency() const final;
++
++private:
++    explicit AudioDestinationLibav(const CreationOptions&);
++
++    void startRendering(CompletionHandler<void(bool)>&&) final;
++    void stopRendering(CompletionHandler<void(bool)>&&) final;
++
++    // AudioOutputLibav::Client, on the output thread.
++    size_t render(float* interleaved, size_t frames) final;
++
++    std::unique_ptr<AudioOutputLibav> createOutput(bool silent);
++
++    std::unique_ptr<AudioOutputLibav> m_output;
++    Vector<float> m_planar; // numberOfOutputChannels() blocks of m_planarFrames
++    size_t m_planarFrames { 0 };
++};
++
++} // namespace WebCore
++
++#endif // ENABLE(WEB_AUDIO) && USE(LIBAV_WEBAUDIO)
+diff --git a/Source/WebCore/platform/audio/libav/AudioFileReaderLibav.cpp b/Source/WebCore/platform/audio/libav/AudioFileReaderLibav.cpp
+new file mode 100644
+index 000000000..9f6b1e0cd
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/AudioFileReaderLibav.cpp
+@@ -0,0 +1,77 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "AudioFileReader.h"
++
++#if ENABLE(WEB_AUDIO) && USE(LIBAV_WEBAUDIO)
++
++#include "AudioBus.h"
++#include "LibavAudioDecoder.h"
++#include "Logging.h"
++#include <cmath>
++#include <wtf/StdLibExtras.h>
++
++namespace WebCore {
++
++// Web Audio buffers have at most 32 channels.
++static constexpr unsigned maximumChannels = 32;
++
++// decodeAudioData() and the built-in resources: FFmpeg decodes from memory, libswresample
++// converts to the context's rate. Called on the decoding thread (AsyncAudioDecoder) or, for
++// HRTF, the HRTF loader thread.
++RefPtr<AudioBus> createBusFromInMemoryAudioFile(std::span<const uint8_t> data, bool mixToMono, float sampleRate)
++{
++    // libswresample takes whole rates; for a fractional one decode at the file's rate and let
++    // AudioBus convert.
++    bool wholeRate = sampleRate > 0 && std::floor(sampleRate) == sampleRate;
++    LibavDecodedAudio decoded;
++    std::string error;
++    if (!decodeLibavAudioFromMemory(data.data(), data.size(), wholeRate ? static_cast<unsigned>(sampleRate) : 0, decoded, error)) {
++        LOG(Media, "createBusFromInMemoryAudioFile: %s", error.c_str());
++        return nullptr;
++    }
++
++    size_t length = decoded.length();
++    unsigned channels = static_cast<unsigned>(decoded.channels.size());
++    if (!length || !channels || channels > maximumChannels)
++        return nullptr;
++
++    auto bus = AudioBus::create(channels, length, true);
++    bus->setSampleRate(decoded.sampleRate);
++    for (unsigned channel = 0; channel < channels; ++channel)
++        memcpySpan(bus->channel(channel)->mutableSpan(), std::span<const float>(decoded.channels[channel]));
++    decoded.channels.clear();
++
++    if (sampleRate > 0 && !wholeRate)
++        return AudioBus::createBySampleRateConverting(bus, mixToMono, sampleRate);
++    if (mixToMono && channels > 1)
++        return AudioBus::createByMixingToMono(bus);
++    return bus;
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(WEB_AUDIO) && USE(LIBAV_WEBAUDIO)
+diff --git a/Source/WebCore/platform/audio/libav/AudioOutputLibav.cpp b/Source/WebCore/platform/audio/libav/AudioOutputLibav.cpp
+new file mode 100644
+index 000000000..43d7510e2
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/AudioOutputLibav.cpp
+@@ -0,0 +1,123 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "AudioOutputLibav.h"
++
++#if USE(LIBAV)
++
++#include "LibavAudioSink.h"
++#include "LibavAudioStream.h"
++#include "Logging.h"
++#include <wtf/TZoneMallocInlines.h>
++
++namespace WebCore {
++
++WTF_MAKE_TZONE_ALLOCATED_IMPL(AudioOutputLibav);
++
++std::unique_ptr<AudioOutputLibav> AudioOutputLibav::create(Client& client, float sampleRate, unsigned channels)
++{
++    return create(client, sampleRate, channels, nullptr);
++}
++
++std::unique_ptr<AudioOutputLibav> AudioOutputLibav::create(Client& client, float sampleRate, unsigned channels, std::unique_ptr<LibavAudioSink>&& sink)
++{
++    std::string error;
++    auto stream = LibavAudioStream::create([&client](float* interleaved, size_t frames) {
++        return client.render(interleaved, frames);
++    }, static_cast<unsigned>(sampleRate + 0.5f), channels, &error, WTF::move(sink));
++    if (!stream) {
++        WTFLogAlways("AudioOutputLibav: no audio output (%s)", error.c_str());
++        return nullptr;
++    }
++    LOG(Media, "AudioOutputLibav: %s, %u Hz %u ch (device %u Hz %u ch), %zu frames per buffer", stream->sinkName(), stream->sampleRate(), stream->channels(), stream->deviceSampleRate(), stream->deviceChannels(), stream->periodFrames());
++    return std::unique_ptr<AudioOutputLibav>(new AudioOutputLibav(WTF::move(stream)));
++}
++
++AudioOutputLibav::AudioOutputLibav(std::unique_ptr<LibavAudioStream>&& stream)
++    : m_stream(WTF::move(stream))
++{
++}
++
++AudioOutputLibav::~AudioOutputLibav()
++{
++    m_stream->stop();
++}
++
++bool AudioOutputLibav::start()
++{
++    return m_stream->start();
++}
++
++void AudioOutputLibav::stop()
++{
++    m_stream->stop();
++}
++
++bool AudioOutputLibav::isRunning() const
++{
++    return m_stream->isRunning();
++}
++
++bool AudioOutputLibav::hasFailed() const
++{
++    return m_stream->hasFailed();
++}
++
++MediaTime AudioOutputLibav::position() const
++{
++    // Microsecond resolution keeps the arithmetic exact for the clock's consumers.
++    double seconds = m_stream->positionFrames() / m_stream->sampleRate();
++    return MediaTime::createWithDouble(seconds, 1000000);
++}
++
++MediaTime AudioOutputLibav::latency() const
++{
++    return MediaTime::createWithDouble(m_stream->latencySeconds(), 1000000);
++}
++
++float AudioOutputLibav::sampleRate() const
++{
++    return m_stream->sampleRate();
++}
++
++unsigned AudioOutputLibav::channels() const
++{
++    return m_stream->channels();
++}
++
++size_t AudioOutputLibav::framesPerBuffer() const
++{
++    return m_stream->periodFrames();
++}
++
++String AudioOutputLibav::sinkName() const
++{
++    return String::fromLatin1(m_stream->sinkName());
++}
++
++} // namespace WebCore
++
++#endif // USE(LIBAV)
+diff --git a/Source/WebCore/platform/audio/libav/AudioOutputLibav.h b/Source/WebCore/platform/audio/libav/AudioOutputLibav.h
+new file mode 100644
+index 000000000..21d6fbb6f
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/AudioOutputLibav.h
+@@ -0,0 +1,94 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if USE(LIBAV)
++
++#include "LibavAudioSink.h"
++#include <memory>
++#include <wtf/MediaTime.h>
++#include <wtf/Noncopyable.h>
++#include <wtf/TZoneMalloc.h>
++#include <wtf/text/WTFString.h>
++
++namespace WebCore {
++
++class LibavAudioStream;
++
++// OS-neutral pull-model audio output for the libav engine (media playback and Web Audio).
++//
++// A real-time thread calls Client::render() for interleaved float frames at the rate and
++// channel count given to create(); the output converts to the device's format with
++// libswresample if needed. The device is chosen by LibavAudioSink: OSS on FreeBSD, ALSA
++// (dlopen'ed) on Linux, the test sinks WEBKIT_LIBAV_AUDIO_OUTPUT=null or =file:/path.wav,
++// or, from phase 4, an output provided by a media plugin (setLibavAudioSinkProvider()).
++class AudioOutputLibav {
++    WTF_MAKE_TZONE_ALLOCATED(AudioOutputLibav);
++    WTF_MAKE_NONCOPYABLE(AudioOutputLibav);
++public:
++    class Client {
++    public:
++        virtual ~Client() = default;
++        // Real-time thread: no locks that the main thread holds for long, no allocation.
++        // Write up to `frames` interleaved frames and return how many were written; a short
++        // count is padded with silence and the padding does not advance position().
++        virtual size_t render(float* interleaved, size_t frames) = 0;
++    };
++
++    // nullptr when no device can be opened (the reason goes to the log).
++    static std::unique_ptr<AudioOutputLibav> create(Client&, float sampleRate, unsigned channels);
++    // Same with a given sink (tests, plugins).
++    static std::unique_ptr<AudioOutputLibav> create(Client&, float sampleRate, unsigned channels, std::unique_ptr<LibavAudioSink>&&);
++    ~AudioOutputLibav();
++
++    bool start();
++    void stop();
++    bool isRunning() const;
++    bool hasFailed() const;
++
++    // Time of the rendered audio the listener is hearing now, counted from the first frame
++    // rendered: only frames the client returned count (padding does not), and frames thrown
++    // away by stop() are not counted, so after start() it continues from what was heard.
++    // Moves smoothly between device writes; use it as the A/V master clock.
++    MediaTime position() const;
++
++    // Expected time from render() to the listener (device buffer + one period).
++    MediaTime latency() const;
++
++    float sampleRate() const;
++    unsigned channels() const;
++    size_t framesPerBuffer() const;
++    String sinkName() const;
++
++private:
++    explicit AudioOutputLibav(std::unique_ptr<LibavAudioStream>&&);
++
++    std::unique_ptr<LibavAudioStream> m_stream;
++};
++
++} // namespace WebCore
++
++#endif // USE(LIBAV)
+diff --git a/Source/WebCore/platform/audio/libav/AudioSourceProviderLibav.cpp b/Source/WebCore/platform/audio/libav/AudioSourceProviderLibav.cpp
+new file mode 100644
+index 000000000..95d846863
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/AudioSourceProviderLibav.cpp
+@@ -0,0 +1,154 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "AudioSourceProviderLibav.h"
++
++#if ENABLE(WEB_AUDIO) && USE(LIBAV)
++
++#include "AudioBus.h"
++#include <wtf/MainThread.h>
++#include <wtf/TZoneMallocInlines.h>
++
++namespace WebCore {
++
++WTF_MAKE_TZONE_ALLOCATED_IMPL(AudioSourceProviderLibav);
++
++// About half a second buffered at most: enough to ride over scheduling jitter between the
++// player's output thread and the Web Audio thread, small enough to keep A/V sync.
++static constexpr double bufferSeconds = 0.5;
++
++Ref<AudioSourceProviderLibav> AudioSourceProviderLibav::create()
++{
++    return adoptRef(*new AudioSourceProviderLibav);
++}
++
++AudioSourceProviderLibav::~AudioSourceProviderLibav() = default;
++
++void AudioSourceProviderLibav::setFormat(unsigned channels, float sampleRate)
++{
++    {
++        Locker locker { m_lock };
++        if (channels == m_channels && sampleRate == m_sampleRate)
++            return;
++        m_channels = channels;
++        m_sampleRate = sampleRate;
++        m_capacity = std::max<size_t>(1, static_cast<size_t>(sampleRate * bufferSeconds));
++        m_ring.resize(m_capacity * channels);
++        m_readFrame = 0;
++        m_available = 0;
++    }
++    ensureOnMainThread([protectedThis = Ref { *this }] {
++        protectedThis->notifyClient();
++    });
++}
++
++void AudioSourceProviderLibav::notifyClient()
++{
++    ASSERT(isMainThread());
++    RefPtr client = m_client.get();
++    if (!client)
++        return;
++    unsigned channels;
++    float sampleRate;
++    {
++        Locker locker { m_lock };
++        channels = m_channels;
++        sampleRate = m_sampleRate;
++    }
++    if (channels && sampleRate > 0)
++        client->setFormat(channels, sampleRate);
++}
++
++void AudioSourceProviderLibav::setClient(WeakPtr<AudioSourceProviderClient>&& client)
++{
++    ASSERT(isMainThread());
++    m_client = WTF::move(client);
++    m_connected.store(!!m_client, std::memory_order_release);
++    if (!m_client)
++        flush();
++    notifyClient();
++}
++
++void AudioSourceProviderLibav::flush()
++{
++    Locker locker { m_lock };
++    m_readFrame = 0;
++    m_available = 0;
++}
++
++void AudioSourceProviderLibav::push(std::span<const float> interleaved)
++{
++    Locker locker { m_lock };
++    if (!m_channels || !m_capacity)
++        return;
++    size_t frames = interleaved.size() / m_channels;
++    if (frames > m_capacity) {
++        interleaved = interleaved.subspan((frames - m_capacity) * m_channels);
++        frames = m_capacity;
++    }
++    if (m_available + frames > m_capacity) {
++        size_t drop = m_available + frames - m_capacity;
++        m_readFrame = (m_readFrame + drop) % m_capacity;
++        m_available -= drop;
++    }
++    auto ring = m_ring.mutableSpan();
++    size_t writeFrame = (m_readFrame + m_available) % m_capacity;
++    for (size_t frame = 0; frame < frames; ++frame) {
++        size_t slot = (writeFrame + frame) % m_capacity;
++        for (unsigned channel = 0; channel < m_channels; ++channel)
++            ring[slot * m_channels + channel] = interleaved[frame * m_channels + channel];
++    }
++    m_available += frames;
++}
++
++void AudioSourceProviderLibav::provideInput(AudioBus& bus, size_t framesToProcess)
++{
++    // Never wait on the render thread: if the player holds the lock, play silence this time.
++    if (!m_lock.tryLock()) {
++        bus.zero();
++        return;
++    }
++    Locker locker { AdoptLock, m_lock };
++    if (!m_channels || bus.numberOfChannels() != m_channels) {
++        // The node has not caught up with a format change yet.
++        bus.zero();
++        return;
++    }
++    size_t frames = std::min({ framesToProcess, m_available, bus.length() });
++    auto ring = m_ring.span();
++    for (unsigned channel = 0; channel < m_channels; ++channel) {
++        auto destination = bus.channel(channel)->mutableSpan();
++        for (size_t frame = 0; frame < frames; ++frame)
++            destination[frame] = ring[((m_readFrame + frame) % m_capacity) * m_channels + channel];
++        std::fill(destination.begin() + frames, destination.begin() + std::min(framesToProcess, destination.size()), 0.0f);
++    }
++    m_readFrame = (m_readFrame + frames) % m_capacity;
++    m_available -= frames;
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(WEB_AUDIO) && USE(LIBAV)
+diff --git a/Source/WebCore/platform/audio/libav/AudioSourceProviderLibav.h b/Source/WebCore/platform/audio/libav/AudioSourceProviderLibav.h
+new file mode 100644
+index 000000000..67fc79524
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/AudioSourceProviderLibav.h
+@@ -0,0 +1,86 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(WEB_AUDIO) && USE(LIBAV)
++
++#include "AudioSourceProvider.h"
++#include "AudioSourceProviderClient.h"
++#include <atomic>
++#include <wtf/Lock.h>
++#include <wtf/TZoneMalloc.h>
++#include <wtf/ThreadSafeRefCounted.h>
++#include <wtf/Vector.h>
++#include <wtf/WeakPtr.h>
++
++namespace WebCore {
++
++// The media element's audio for MediaElementAudioSourceNode, fed by the libav media player.
++//
++// How the player uses it (MediaPlayerPrivateLibav::audioSourceProvider() returns it):
++//  - setFormat(channels, rate) when the decoded audio format is known or changes (any thread);
++//  - in its AudioOutputLibav::Client::render(), after filling the buffer: when isConnected(),
++//    push() the frames here and zero the buffer, so the audio is heard only through the Web
++//    Audio graph while the output keeps running and position() keeps driving the media clock;
++//  - flush() on seek.
++// Web Audio pulls with provideInput() on its render thread; MediaElementAudioSourceNode
++// resamples when the rate differs from the context's.
++class AudioSourceProviderLibav final : public AudioSourceProvider, public ThreadSafeRefCounted<AudioSourceProviderLibav> {
++    WTF_MAKE_TZONE_ALLOCATED(AudioSourceProviderLibav);
++public:
++    static Ref<AudioSourceProviderLibav> create();
++    ~AudioSourceProviderLibav();
++
++    // Player side.
++    bool isConnected() const { return m_connected.load(std::memory_order_acquire); }
++    void setFormat(unsigned channels, float sampleRate);
++    // Non-blocking apart from a short lock; on overflow the oldest frames are dropped.
++    void push(std::span<const float> interleaved);
++    void flush();
++
++    // AudioSourceProvider, Web Audio side.
++    void provideInput(AudioBus&, size_t framesToProcess) final;
++    void setClient(WeakPtr<AudioSourceProviderClient>&&) final;
++
++private:
++    AudioSourceProviderLibav() = default;
++    void notifyClient();
++
++    Lock m_lock;
++    Vector<float> m_ring WTF_GUARDED_BY_LOCK(m_lock); // interleaved, capacity m_capacity frames
++    size_t m_capacity WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    size_t m_readFrame WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    size_t m_available WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    unsigned m_channels WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    float m_sampleRate WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++
++    WeakPtr<AudioSourceProviderClient> m_client; // main thread
++    std::atomic<bool> m_connected { false };
++};
++
++} // namespace WebCore
++
++#endif // ENABLE(WEB_AUDIO) && USE(LIBAV)
+diff --git a/Source/WebCore/platform/audio/libav/FFTFrameLibav.cpp b/Source/WebCore/platform/audio/libav/FFTFrameLibav.cpp
+new file mode 100644
+index 000000000..bb113bebe
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/FFTFrameLibav.cpp
+@@ -0,0 +1,108 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++
++#if ENABLE(WEB_AUDIO) && USE(LIBAV_WEBAUDIO)
++
++#include "FFTFrame.h"
++
++#include "LibavFFT.h"
++#include <wtf/StdLibExtras.h>
++
++namespace WebCore {
++
++// Same limits as the GStreamer and macOS implementations.
++static constexpr int minFFTPow2Size = 2;
++static constexpr int maxFFTPow2Size = 24;
++
++static size_t binCount(unsigned fftSize)
++{
++    return fftSize / 2 + 1;
++}
++
++FFTFrame::FFTFrame(unsigned fftSize)
++    : m_FFTSize(fftSize)
++    , m_log2FFTSize(static_cast<unsigned>(log2(fftSize)))
++    , m_libavFFT(std::make_unique<LibavFFT>(fftSize))
++    , m_realData(binCount(fftSize))
++    , m_imagData(binCount(fftSize))
++{
++}
++
++// A blank frame, filled later by createInterpolatedFrame().
++FFTFrame::FFTFrame()
++    : m_FFTSize(0)
++    , m_log2FFTSize(0)
++{
++}
++
++FFTFrame::FFTFrame(const FFTFrame& frame)
++    : m_FFTSize(frame.m_FFTSize)
++    , m_log2FFTSize(frame.m_log2FFTSize)
++    , m_libavFFT(frame.m_FFTSize ? std::make_unique<LibavFFT>(frame.m_FFTSize) : nullptr)
++    , m_realData(binCount(frame.m_FFTSize))
++    , m_imagData(binCount(frame.m_FFTSize))
++{
++    memcpySpan(m_realData.span(), frame.realData().span());
++    memcpySpan(m_imagData.span(), frame.imagData().span());
++}
++
++void FFTFrame::initialize()
++{
++}
++
++FFTFrame::~FFTFrame() = default;
++
++void FFTFrame::doFFT(std::span<const float> data)
++{
++    if (!m_libavFFT)
++        return;
++    RELEASE_ASSERT(data.size() >= m_FFTSize);
++    m_libavFFT->forward(data.data(), m_realData.span().data(), m_imagData.span().data());
++}
++
++void FFTFrame::doInverseFFT(std::span<float> data)
++{
++    if (!m_libavFFT)
++        return;
++    RELEASE_ASSERT(data.size() >= m_FFTSize);
++    // LibavFFT scales by 1/size, so a forward then inverse FFT gives back the input.
++    m_libavFFT->inverse(m_realData.span().data(), m_imagData.span().data(), data.data());
++}
++
++int FFTFrame::minFFTSize()
++{
++    return 1 << minFFTPow2Size;
++}
++
++int FFTFrame::maxFFTSize()
++{
++    return 1 << maxFFTPow2Size;
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(WEB_AUDIO) && USE(LIBAV_WEBAUDIO)
+diff --git a/Source/WebCore/platform/audio/libav/LibavAudioDecoder.cpp b/Source/WebCore/platform/audio/libav/LibavAudioDecoder.cpp
+new file mode 100644
+index 000000000..212373edd
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/LibavAudioDecoder.cpp
+@@ -0,0 +1,292 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavAudioDecoder.h"
++
++#if USE(LIBAV)
++
++#include <algorithm>
++#include <cstring>
++
++extern "C" {
++#include <libavcodec/avcodec.h>
++#include <libavformat/avformat.h>
++#include <libavutil/channel_layout.h>
++#include <libavutil/mem.h>
++#include <libavutil/opt.h>
++#include <libswresample/swresample.h>
++}
++
++namespace WebCore {
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN // C APIs (libav, OSS, ALSA) work on raw buffers.
++
++namespace {
++
++struct MemoryReader {
++    const uint8_t* data;
++    size_t size;
++    size_t position { 0 };
++
++    static int read(void* opaque, uint8_t* buffer, int bufferSize)
++    {
++        auto& reader = *static_cast<MemoryReader*>(opaque);
++        size_t left = reader.size - reader.position;
++        if (!left)
++            return AVERROR_EOF;
++        size_t count = std::min(left, static_cast<size_t>(bufferSize));
++        memcpy(buffer, reader.data + reader.position, count);
++        reader.position += count;
++        return static_cast<int>(count);
++    }
++
++    static int64_t seek(void* opaque, int64_t offset, int whence)
++    {
++        auto& reader = *static_cast<MemoryReader*>(opaque);
++        int64_t base;
++        switch (whence & ~AVSEEK_FORCE) {
++        case AVSEEK_SIZE:
++            return static_cast<int64_t>(reader.size);
++        case SEEK_SET:
++            base = 0;
++            break;
++        case SEEK_CUR:
++            base = static_cast<int64_t>(reader.position);
++            break;
++        case SEEK_END:
++            base = static_cast<int64_t>(reader.size);
++            break;
++        default:
++            return AVERROR(EINVAL);
++        }
++        int64_t target = base + offset;
++        if (target < 0 || target > static_cast<int64_t>(reader.size))
++            return AVERROR(EINVAL);
++        reader.position = static_cast<size_t>(target);
++        return target;
++    }
++};
++
++class Decoder {
++public:
++    Decoder(const uint8_t* data, size_t size)
++        : m_reader { data, size }
++    {
++    }
++
++    ~Decoder()
++    {
++        swr_free(&m_resampler);
++        av_frame_free(&m_frame);
++        av_packet_free(&m_packet);
++        avcodec_free_context(&m_codec);
++        avformat_close_input(&m_format);
++        if (m_io) {
++            av_freep(&m_io->buffer);
++            avio_context_free(&m_io);
++        }
++    }
++
++    bool run(unsigned sampleRate, LibavDecodedAudio& output, std::string& error)
++    {
++        m_requestedRate = sampleRate;
++        m_output = &output;
++        output.channels.clear();
++        output.sampleRate = 0;
++
++        constexpr int ioBufferSize = 32768;
++        auto* ioBuffer = static_cast<uint8_t*>(av_malloc(ioBufferSize));
++        if (!ioBuffer)
++            return fail(error, "out of memory");
++        m_io = avio_alloc_context(ioBuffer, ioBufferSize, 0, &m_reader, MemoryReader::read, nullptr, MemoryReader::seek);
++        if (!m_io) {
++            av_free(ioBuffer);
++            return fail(error, "out of memory");
++        }
++        m_format = avformat_alloc_context();
++        if (!m_format)
++            return fail(error, "out of memory");
++        m_format->pb = m_io;
++        m_format->flags |= AVFMT_FLAG_CUSTOM_IO;
++        if (avformat_open_input(&m_format, nullptr, nullptr, nullptr) < 0) {
++            m_format = nullptr; // freed by avformat_open_input on failure
++            return fail(error, "unknown audio format");
++        }
++        if (avformat_find_stream_info(m_format, nullptr) < 0)
++            return fail(error, "cannot read stream information");
++
++        const AVCodec* codec = nullptr;
++        m_stream = av_find_best_stream(m_format, AVMEDIA_TYPE_AUDIO, -1, -1, &codec, 0);
++        if (m_stream < 0 || !codec)
++            return fail(error, "no decodable audio stream");
++        m_codec = avcodec_alloc_context3(codec);
++        if (!m_codec || avcodec_parameters_to_context(m_codec, m_format->streams[m_stream]->codecpar) < 0)
++            return fail(error, "cannot set up the decoder");
++        m_codec->pkt_timebase = m_format->streams[m_stream]->time_base;
++        if (avcodec_open2(m_codec, codec, nullptr) < 0)
++            return fail(error, "cannot open the decoder");
++
++        m_packet = av_packet_alloc();
++        m_frame = av_frame_alloc();
++        if (!m_packet || !m_frame)
++            return fail(error, "out of memory");
++
++        while (true) {
++            int result = av_read_frame(m_format, m_packet);
++            if (result == AVERROR_EOF)
++                break;
++            if (result < 0)
++                return fail(error, "read error");
++            if (m_packet->stream_index == m_stream) {
++                result = avcodec_send_packet(m_codec, m_packet);
++                // A damaged packet is skipped, like the GStreamer reader does.
++                if (result < 0 && result != AVERROR(EAGAIN) && result != AVERROR_INVALIDDATA) {
++                    av_packet_unref(m_packet);
++                    return fail(error, "decoder error");
++                }
++                if (!receiveFrames(error)) {
++                    av_packet_unref(m_packet);
++                    return false;
++                }
++            }
++            av_packet_unref(m_packet);
++        }
++        avcodec_send_packet(m_codec, nullptr);
++        if (!receiveFrames(error))
++            return false;
++        if (m_resampler && !convert(nullptr, 0, error))
++            return false;
++
++        if (!output.length())
++            return fail(error, "no audio decoded");
++        return true;
++    }
++
++private:
++    bool fail(std::string& error, const char* message)
++    {
++        error = message;
++        return false;
++    }
++
++    bool receiveFrames(std::string& error)
++    {
++        while (true) {
++            int result = avcodec_receive_frame(m_codec, m_frame);
++            if (result == AVERROR(EAGAIN) || result == AVERROR_EOF)
++                return true;
++            if (result < 0)
++                return fail(error, "decoder error");
++            bool ok = setUp(error) && convert(const_cast<const uint8_t**>(m_frame->extended_data), m_frame->nb_samples, error);
++            av_frame_unref(m_frame);
++            if (!ok)
++                return false;
++        }
++    }
++
++    bool setUp(std::string& error)
++    {
++        if (m_resampler)
++            return true;
++        AVChannelLayout layout;
++        if (m_frame->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC || av_channel_layout_check(&m_frame->ch_layout) != 1)
++            av_channel_layout_default(&layout, m_frame->ch_layout.nb_channels);
++        else if (av_channel_layout_copy(&layout, &m_frame->ch_layout) < 0)
++            return fail(error, "bad channel layout");
++        unsigned channels = static_cast<unsigned>(layout.nb_channels);
++        if (!channels || !m_frame->sample_rate) {
++            av_channel_layout_uninit(&layout);
++            return fail(error, "bad audio format");
++        }
++        m_inputRate = m_frame->sample_rate;
++        m_output->sampleRate = m_requestedRate ? m_requestedRate : static_cast<unsigned>(m_inputRate);
++        // Same layout out as in: only the rate and sample format change.
++        int result = swr_alloc_set_opts2(&m_resampler, &layout, AV_SAMPLE_FMT_FLTP, static_cast<int>(m_output->sampleRate), &layout, static_cast<AVSampleFormat>(m_frame->format), m_inputRate, 0, nullptr);
++        av_channel_layout_uninit(&layout);
++        if (result < 0 || swr_init(m_resampler) < 0)
++            return fail(error, "cannot set up libswresample");
++        m_output->channels.assign(channels, { });
++        m_planes.assign(channels, nullptr);
++        return true;
++    }
++
++    bool convert(const uint8_t** input, int samples, std::string& error)
++    {
++        if (input && m_frame->sample_rate != m_inputRate)
++            return fail(error, "sample rate changes inside the file");
++        if (input && static_cast<size_t>(m_frame->ch_layout.nb_channels) != m_output->channels.size())
++            return fail(error, "channel count changes inside the file");
++        while (true) {
++            int capacity = swr_get_out_samples(m_resampler, samples);
++            if (capacity <= 0)
++                return true;
++            size_t start = m_output->length();
++            for (size_t channel = 0; channel < m_output->channels.size(); ++channel) {
++                m_output->channels[channel].resize(start + static_cast<size_t>(capacity));
++                m_planes[channel] = reinterpret_cast<uint8_t*>(m_output->channels[channel].data() + start);
++            }
++            int converted = swr_convert(m_resampler, m_planes.data(), capacity, input, samples);
++            if (converted < 0)
++                return fail(error, "resampling failed");
++            for (auto& channel : m_output->channels)
++                channel.resize(start + static_cast<size_t>(converted));
++            // With input, one call consumes it all. When flushing (no input), repeat until dry.
++            if (input || !converted)
++                return true;
++        }
++    }
++
++    MemoryReader m_reader;
++    AVIOContext* m_io { nullptr };
++    AVFormatContext* m_format { nullptr };
++    AVCodecContext* m_codec { nullptr };
++    AVPacket* m_packet { nullptr };
++    AVFrame* m_frame { nullptr };
++    SwrContext* m_resampler { nullptr };
++    int m_stream { -1 };
++    int m_inputRate { 0 };
++    unsigned m_requestedRate { 0 };
++    LibavDecodedAudio* m_output { nullptr };
++    std::vector<uint8_t*> m_planes;
++};
++
++} // namespace
++
++bool decodeLibavAudioFromMemory(const uint8_t* data, size_t size, unsigned sampleRate, LibavDecodedAudio& output, std::string& error)
++{
++    if (!data || !size) {
++        error = "no data";
++        return false;
++    }
++    Decoder decoder(data, size);
++    return decoder.run(sampleRate, output, error);
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++} // namespace WebCore
++
++#endif // USE(LIBAV)
+diff --git a/Source/WebCore/platform/audio/libav/LibavAudioDecoder.h b/Source/WebCore/platform/audio/libav/LibavAudioDecoder.h
+new file mode 100644
+index 000000000..a1e7207c9
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/LibavAudioDecoder.h
+@@ -0,0 +1,55 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if USE(LIBAV)
++
++#include <cstddef>
++#include <cstdint>
++#include <string>
++#include <vector>
++
++namespace WebCore {
++
++// Whole-file audio decoding from memory with libavformat + libavcodec, converted with
++// libswresample to planar float at the requested rate. Used by decodeAudioData()
++// (AudioFileReaderLibav) and the built-in HRTF resources. Plain C++ so the standalone test
++// can check it.
++struct LibavDecodedAudio {
++    unsigned sampleRate { 0 };
++    std::vector<std::vector<float>> channels; // one vector per channel, all the same length
++
++    size_t length() const { return channels.empty() ? 0 : channels[0].size(); }
++};
++
++// sampleRate 0 keeps the file's rate. Reads the best audio stream of any container FFmpeg
++// knows (WAV, MP3, AAC/MP4, Ogg/Opus/Vorbis, FLAC, WebM...). All I/O goes through an
++// AVIOContext on the given bytes; nothing touches the network or the file system.
++bool decodeLibavAudioFromMemory(const uint8_t* data, size_t size, unsigned sampleRate, LibavDecodedAudio&, std::string& error);
++
++} // namespace WebCore
++
++#endif // USE(LIBAV)
+diff --git a/Source/WebCore/platform/audio/libav/LibavAudioSink.cpp b/Source/WebCore/platform/audio/libav/LibavAudioSink.cpp
+new file mode 100644
+index 000000000..fd531224f
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/LibavAudioSink.cpp
+@@ -0,0 +1,345 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavAudioSink.h"
++
++#if USE(LIBAV)
++
++#include <algorithm>
++#include <chrono>
++#include <cerrno>
++#include <condition_variable>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <mutex>
++#include <vector>
++
++namespace WebCore {
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN // C APIs (libav, OSS, ALSA) work on raw buffers.
++
++static std::mutex& providerLock()
++{
++    static std::mutex lock;
++    return lock;
++}
++
++static LibavAudioSinkProvider& provider()
++{
++    static LibavAudioSinkProvider* function = new LibavAudioSinkProvider;
++    return *function;
++}
++
++void setLibavAudioSinkProvider(LibavAudioSinkProvider&& function)
++{
++    std::lock_guard<std::mutex> locker(providerLock());
++    provider() = std::move(function);
++}
++
++void libavAudioFloatToS16(const float* in, short* out, size_t samples)
++{
++    for (size_t i = 0; i < samples; ++i) {
++        float value = in[i] * 32768.0f;
++        value = std::clamp(value, -32768.0f, 32767.0f);
++        out[i] = static_cast<short>(value);
++    }
++}
++
++static std::string environment(const char* name)
++{
++    const char* value = getenv(name);
++    return value ? std::string(value) : std::string();
++}
++
++static std::unique_ptr<LibavAudioSink> createOSBackend(const std::string& device)
++{
++#if defined(__FreeBSD__) || defined(__DragonFly__)
++    return createLibavAudioSinkOSS(device.empty() ? std::string("/dev/dsp") : device);
++#elif defined(__linux__)
++    return createLibavAudioSinkALSA(device.empty() ? std::string("default") : device);
++#else
++    (void)device;
++    return nullptr;
++#endif
++}
++
++std::unique_ptr<LibavAudioSink> createLibavAudioSink()
++{
++    std::string choice = environment("WEBKIT_LIBAV_AUDIO_OUTPUT");
++    std::string device = environment("WEBKIT_LIBAV_AUDIO_DEVICE");
++
++    if (choice == "null")
++        return createLibavAudioSinkNull();
++    if (!choice.compare(0, 5, "file:"))
++        return createLibavAudioSinkFile(choice.substr(5));
++    if (!choice.compare(0, 3, "oss"))
++        return createLibavAudioSinkOSS(choice.size() > 4 ? choice.substr(4) : (device.empty() ? std::string("/dev/dsp") : device));
++    if (!choice.compare(0, 4, "alsa"))
++        return createLibavAudioSinkALSA(choice.size() > 5 ? choice.substr(5) : (device.empty() ? std::string("default") : device));
++
++    {
++        std::lock_guard<std::mutex> locker(providerLock());
++        if (provider()) {
++            if (auto sink = provider()())
++                return sink;
++        }
++    }
++    return createOSBackend(device);
++}
++
++// The test sinks behave like a device with a 100 ms buffer drained in real time: write() waits
++// on the clock until there is room, so the output runs at the real rate and position() moves
++// like it does with hardware.
++class LibavAudioSinkClocked : public LibavAudioSink {
++public:
++    bool open(const Format& requested, Format& actual, std::string&) override
++    {
++        m_format = requested;
++        actual = requested;
++        m_periodFrames = std::max(1u, m_format.sampleRate / 100);
++        m_bufferFrames = m_periodFrames * 10;
++        return true;
++    }
++
++    size_t periodFrames() const override { return m_periodFrames; }
++    size_t bufferFrames() const override { return m_bufferFrames; }
++
++    bool prepare() override
++    {
++        std::lock_guard<std::mutex> locker(m_lock);
++        m_interrupted = false;
++        m_started = false;
++        m_written = 0;
++        return true;
++    }
++
++    long write(const float* interleaved, size_t frames) override
++    {
++        std::unique_lock<std::mutex> locker(m_lock);
++        if (!m_started) {
++            m_start = Clock::now();
++            m_started = true;
++        }
++        size_t done = 0;
++        while (done < frames) {
++            if (m_interrupted)
++                break;
++            uint64_t played = playedLocked();
++            if (played >= m_written) {
++                // Underrun: a real device would have run dry; restart its clock at the present.
++                m_start = Clock::now() - framesToDuration(m_written);
++                played = m_written;
++            }
++            uint64_t queued = m_written - played;
++            size_t room = queued < m_bufferFrames ? m_bufferFrames - queued : 0;
++            if (!room) {
++                // Wait until the next period has drained.
++                auto deadline = m_start + framesToDuration(m_written - m_bufferFrames + std::min<size_t>(m_periodFrames, frames - done));
++                m_condition.wait_until(locker, deadline, [this] { return m_interrupted; });
++                continue;
++            }
++            size_t chunk = std::min(room, frames - done);
++            if (!consume(interleaved + done * m_format.channels, chunk))
++                return -1;
++            m_written += chunk;
++            done += chunk;
++        }
++        return static_cast<long>(done);
++    }
++
++    size_t delayFrames() override
++    {
++        std::lock_guard<std::mutex> locker(m_lock);
++        uint64_t played = playedLocked();
++        return played >= m_written ? 0 : static_cast<size_t>(m_written - played);
++    }
++
++    void interrupt() override
++    {
++        std::lock_guard<std::mutex> locker(m_lock);
++        m_interrupted = true;
++        m_condition.notify_all();
++    }
++
++    void stop() override { }
++
++protected:
++    using Clock = std::chrono::steady_clock;
++
++    // Receives the frames the "device" accepted.
++    virtual bool consume(const float*, size_t) { return true; }
++
++    Format m_format;
++
++private:
++    Clock::duration framesToDuration(uint64_t frames) const
++    {
++        return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(static_cast<double>(frames) / m_format.sampleRate));
++    }
++
++    uint64_t playedLocked() const
++    {
++        if (!m_started)
++            return 0;
++        double seconds = std::chrono::duration<double>(Clock::now() - m_start).count();
++        return static_cast<uint64_t>(seconds * m_format.sampleRate);
++    }
++
++    std::mutex m_lock;
++    std::condition_variable m_condition;
++    Clock::time_point m_start;
++    bool m_started { false };
++    bool m_interrupted { false };
++    uint64_t m_written { 0 };
++    size_t m_periodFrames { 480 };
++    size_t m_bufferFrames { 4800 };
++};
++
++class LibavAudioSinkNull final : public LibavAudioSinkClocked {
++public:
++    const char* name() const final { return "null"; }
++};
++
++class LibavAudioSinkFile final : public LibavAudioSinkClocked {
++public:
++    explicit LibavAudioSinkFile(const std::string& path)
++        : m_path(path)
++    {
++    }
++
++    ~LibavAudioSinkFile() final
++    {
++        if (m_file) {
++            writeHeader();
++            fclose(m_file);
++        }
++    }
++
++    const char* name() const final { return "file"; }
++
++    bool open(const Format& requested, Format& actual, std::string& error) final
++    {
++        LibavAudioSinkClocked::open(requested, actual, error);
++        m_file = fopen(m_path.c_str(), "wb");
++        if (!m_file) {
++            error = "cannot create " + m_path + ": " + strerror(errno);
++            return false;
++        }
++        writeHeader();
++        return true;
++    }
++
++private:
++    bool consume(const float* interleaved, size_t frames) final
++    {
++        size_t samples = frames * m_format.channels;
++        m_scratch.resize(samples);
++        libavAudioFloatToS16(interleaved, m_scratch.data(), samples);
++        // WAV is little-endian.
++        for (auto& sample : m_scratch)
++            sample = static_cast<short>(littleEndian16(static_cast<uint16_t>(sample)));
++        if (fwrite(m_scratch.data(), sizeof(short), samples, m_file) != samples)
++            return false;
++        m_dataBytes += samples * sizeof(short);
++        // Keep the header current about once a second so a killed process leaves a usable file.
++        m_bytesSinceHeader += samples * sizeof(short);
++        if (m_bytesSinceHeader >= m_format.sampleRate * m_format.channels * sizeof(short)) {
++            writeHeader();
++            m_bytesSinceHeader = 0;
++        }
++        return true;
++    }
++
++    static uint16_t littleEndian16(uint16_t value)
++    {
++        const uint16_t probe = 1;
++        if (*reinterpret_cast<const uint8_t*>(&probe))
++            return value;
++        return static_cast<uint16_t>((value >> 8) | (value << 8));
++    }
++
++    static void put16(uint8_t* p, uint16_t v)
++    {
++        p[0] = v & 0xff;
++        p[1] = v >> 8;
++    }
++
++    static void put32(uint8_t* p, uint32_t v)
++    {
++        for (int i = 0; i < 4; ++i)
++            p[i] = (v >> (8 * i)) & 0xff;
++    }
++
++    void writeHeader()
++    {
++        uint8_t header[44];
++        unsigned channels = m_format.channels;
++        uint32_t rate = m_format.sampleRate;
++        uint32_t dataBytes = static_cast<uint32_t>(std::min<uint64_t>(m_dataBytes, 0xffffffffu - 36));
++        memcpy(header, "RIFF", 4);
++        put32(header + 4, 36 + dataBytes);
++        memcpy(header + 8, "WAVEfmt ", 8);
++        put32(header + 16, 16);
++        put16(header + 20, 1); // PCM
++        put16(header + 22, static_cast<uint16_t>(channels));
++        put32(header + 24, rate);
++        put32(header + 28, rate * channels * 2);
++        put16(header + 32, static_cast<uint16_t>(channels * 2));
++        put16(header + 34, 16);
++        memcpy(header + 36, "data", 4);
++        put32(header + 40, dataBytes);
++        long position = ftell(m_file);
++        fseek(m_file, 0, SEEK_SET);
++        fwrite(header, 1, sizeof(header), m_file);
++        if (position > static_cast<long>(sizeof(header)))
++            fseek(m_file, position, SEEK_SET);
++        fflush(m_file);
++    }
++
++    std::string m_path;
++    FILE* m_file { nullptr };
++    uint64_t m_dataBytes { 0 };
++    uint64_t m_bytesSinceHeader { 0 };
++    std::vector<short> m_scratch;
++};
++
++std::unique_ptr<LibavAudioSink> createLibavAudioSinkNull()
++{
++    return std::make_unique<LibavAudioSinkNull>();
++}
++
++std::unique_ptr<LibavAudioSink> createLibavAudioSinkFile(const std::string& path)
++{
++    return std::make_unique<LibavAudioSinkFile>(path);
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++} // namespace WebCore
++
++#endif // USE(LIBAV)
+diff --git a/Source/WebCore/platform/audio/libav/LibavAudioSink.h b/Source/WebCore/platform/audio/libav/LibavAudioSink.h
+new file mode 100644
+index 000000000..baf6806d4
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/LibavAudioSink.h
+@@ -0,0 +1,105 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if USE(LIBAV)
++
++#include <cstddef>
++#include <functional>
++#include <memory>
++#include <string>
++
++namespace WebCore {
++
++// One audio device the libav output writes to. This layer is plain C++ (no WTF) so the
++// standalone test can use it; AudioOutputLibav is the WebKit-facing class on top of it.
++//
++// Every backend takes interleaved 32-bit float frames in the format open() returned and
++// converts to what the device wants. write() blocks until the device has room (poll() on the
++// device, or the clock for the test sinks); it never spins or sleeps-and-retries.
++class LibavAudioSink {
++public:
++    struct Format {
++        unsigned sampleRate { 48000 };
++        unsigned channels { 2 };
++    };
++
++    virtual ~LibavAudioSink() = default;
++
++    virtual const char* name() const = 0;
++
++    // Opens the device asking for `requested`; `actual` is what the device really uses (the
++    // output resamples and remixes to it with libswresample when it differs).
++    virtual bool open(const Format& requested, Format& actual, std::string& error) = 0;
++
++    // Frames per device period (how much the output renders per write) and the most frames the
++    // device can hold queued.
++    virtual size_t periodFrames() const = 0;
++    virtual size_t bufferFrames() const = 0;
++
++    // Arms the device for writing (after open() or stop()).
++    virtual bool prepare() = 0;
++
++    // Queues all `frames`. Blocks until done, or until interrupt() is called from another
++    // thread (then it returns the frames queued so far). Negative on a fatal device error.
++    virtual long write(const float* interleaved, size_t frames) = 0;
++
++    // Frames queued in the device and not yet heard (SNDCTL_DSP_GETODELAY, snd_pcm_delay).
++    // Called only from the thread that writes.
++    virtual size_t delayFrames() = 0;
++
++    // Wakes a blocked write(); sticky until prepare().
++    virtual void interrupt() = 0;
++
++    // Drops what is queued (stop or pause). Called after the writing thread has finished.
++    virtual void stop() = 0;
++};
++
++// Seam for phase 4: a media plugin (pkgdemon/webkit-media-plugins, e.g. NextBSD's audiod)
++// provides the output. When a provider is set, createLibavAudioSink() uses it instead of the
++// OS backend; the test sinks chosen by WEBKIT_LIBAV_AUDIO_OUTPUT still win.
++using LibavAudioSinkProvider = std::function<std::unique_ptr<LibavAudioSink>()>;
++void setLibavAudioSinkProvider(LibavAudioSinkProvider&&);
++
++// Chooses the sink:
++//   WEBKIT_LIBAV_AUDIO_OUTPUT=null           silent sink paced by the clock
++//   WEBKIT_LIBAV_AUDIO_OUTPUT=file:/x.wav     writes a 16-bit WAV, paced by the clock
++//   WEBKIT_LIBAV_AUDIO_OUTPUT=oss[:/dev/dspN] or alsa[:name] forces a backend
++//   otherwise the plugin provider, else OSS (FreeBSD) or ALSA (Linux). The OSS device comes
++//   from WEBKIT_LIBAV_AUDIO_DEVICE (default /dev/dsp), the ALSA one likewise (default "default").
++std::unique_ptr<LibavAudioSink> createLibavAudioSink();
++
++std::unique_ptr<LibavAudioSink> createLibavAudioSinkNull();
++std::unique_ptr<LibavAudioSink> createLibavAudioSinkFile(const std::string& path);
++std::unique_ptr<LibavAudioSink> createLibavAudioSinkOSS(const std::string& device);  // nullptr where OSS is not built
++std::unique_ptr<LibavAudioSink> createLibavAudioSinkALSA(const std::string& device); // nullptr where ALSA is not built
++
++// Shared by the backends: float to native-endian signed 16-bit with clipping.
++void libavAudioFloatToS16(const float* in, short* out, size_t samples);
++
++} // namespace WebCore
++
++#endif // USE(LIBAV)
+diff --git a/Source/WebCore/platform/audio/libav/LibavAudioSinkALSA.cpp b/Source/WebCore/platform/audio/libav/LibavAudioSinkALSA.cpp
+new file mode 100644
+index 000000000..0f61bfe68
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/LibavAudioSinkALSA.cpp
+@@ -0,0 +1,308 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavAudioSink.h"
++
++#if USE(LIBAV)
++
++#if defined(__linux__)
++
++#include <atomic>
++#include <cerrno>
++#include <cstring>
++#include <dlfcn.h>
++#include <fcntl.h>
++#include <poll.h>
++#include <type_traits>
++#include <unistd.h>
++#include <vector>
++
++namespace WebCore {
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN // C APIs (libav, OSS, ALSA) work on raw buffers.
++
++// ALSA output for Linux. libasound is loaded at run time with dlopen(), so the engine has no
++// build-time ALSA dependency and runs on systems without it (it then has no audio device).
++namespace {
++
++// The few libasound entry points used, with the ABI types spelled out (snd_pcm_t is opaque,
++// snd_pcm_sframes_t is long, snd_pcm_uframes_t is unsigned long, enums are int).
++struct ALSA {
++    using Open = int (*)(void**, const char*, int, int);
++    using SetParams = int (*)(void*, int, int, unsigned, unsigned, int, unsigned);
++    using GetParams = int (*)(void*, unsigned long*, unsigned long*);
++    using WriteI = long (*)(void*, const void*, unsigned long);
++    using Delay = int (*)(void*, long*);
++    using Recover = int (*)(void*, int, int);
++    using Simple = int (*)(void*);
++    using PollCount = int (*)(void*);
++    using PollDescriptors = int (*)(void*, struct pollfd*, unsigned);
++    using PollRevents = int (*)(void*, struct pollfd*, unsigned, unsigned short*);
++    using StrError = const char* (*)(int);
++
++    Open open { nullptr };
++    SetParams setParams { nullptr };
++    GetParams getParams { nullptr };
++    WriteI writei { nullptr };
++    Delay delay { nullptr };
++    Recover recover { nullptr };
++    Simple prepare { nullptr };
++    Simple drop { nullptr };
++    Simple close { nullptr };
++    PollCount pollCount { nullptr };
++    PollDescriptors pollDescriptors { nullptr };
++    PollRevents pollRevents { nullptr };
++    StrError strError { nullptr };
++
++    static const ALSA* load()
++    {
++        static ALSA* alsa = [] () -> ALSA* {
++            void* library = dlopen("libasound.so.2", RTLD_NOW | RTLD_LOCAL);
++            if (!library)
++                return nullptr;
++            auto* table = new ALSA;
++            bool ok = true;
++            auto bind = [&](auto& pointer, const char* symbol) {
++                pointer = reinterpret_cast<std::remove_reference_t<decltype(pointer)>>(dlsym(library, symbol));
++                ok = ok && pointer;
++            };
++            bind(table->open, "snd_pcm_open");
++            bind(table->setParams, "snd_pcm_set_params");
++            bind(table->getParams, "snd_pcm_get_params");
++            bind(table->writei, "snd_pcm_writei");
++            bind(table->delay, "snd_pcm_delay");
++            bind(table->recover, "snd_pcm_recover");
++            bind(table->prepare, "snd_pcm_prepare");
++            bind(table->drop, "snd_pcm_drop");
++            bind(table->close, "snd_pcm_close");
++            bind(table->pollCount, "snd_pcm_poll_descriptors_count");
++            bind(table->pollDescriptors, "snd_pcm_poll_descriptors");
++            bind(table->pollRevents, "snd_pcm_poll_descriptors_revents");
++            bind(table->strError, "snd_strerror");
++            if (!ok) {
++                delete table;
++                dlclose(library);
++                return nullptr;
++            }
++            return table;
++        }();
++        return alsa;
++    }
++};
++
++constexpr int streamPlayback = 0; // SND_PCM_STREAM_PLAYBACK
++constexpr int modeNonBlock = 1; // SND_PCM_NONBLOCK
++constexpr int accessInterleaved = 3; // SND_PCM_ACCESS_RW_INTERLEAVED
++#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++constexpr int formatS16 = 3; // SND_PCM_FORMAT_S16_BE
++#else
++constexpr int formatS16 = 2; // SND_PCM_FORMAT_S16_LE
++#endif
++constexpr unsigned latencyMicroseconds = 80000;
++
++} // namespace
++
++class LibavAudioSinkALSA final : public LibavAudioSink {
++public:
++    explicit LibavAudioSinkALSA(const std::string& device)
++        : m_device(device)
++    {
++    }
++
++    ~LibavAudioSinkALSA() final
++    {
++        if (m_pcm)
++            m_alsa->close(m_pcm);
++        for (int fd : m_wake) {
++            if (fd >= 0)
++                ::close(fd);
++        }
++    }
++
++    const char* name() const final { return "alsa"; }
++
++    bool open(const Format& requested, Format& actual, std::string& error) final
++    {
++        m_alsa = ALSA::load();
++        if (!m_alsa) {
++            error = "libasound.so.2 not available";
++            return false;
++        }
++        if (pipe2(m_wake, O_CLOEXEC | O_NONBLOCK) < 0) {
++            error = std::string("pipe: ") + strerror(errno);
++            return false;
++        }
++        int result = m_alsa->open(&m_pcm, m_device.c_str(), streamPlayback, modeNonBlock);
++        if (result < 0) {
++            m_pcm = nullptr;
++            error = "snd_pcm_open " + m_device + ": " + m_alsa->strError(result);
++            return false;
++        }
++        // soft_resample on: ALSA's plug layer converts rate and channels, so the format we ask
++        // for is the format we get.
++        result = m_alsa->setParams(m_pcm, formatS16, accessInterleaved, requested.channels, requested.sampleRate, 1, latencyMicroseconds);
++        if (result < 0) {
++            error = std::string("snd_pcm_set_params: ") + m_alsa->strError(result);
++            return false;
++        }
++        unsigned long bufferSize = 0, periodSize = 0;
++        if (m_alsa->getParams(m_pcm, &bufferSize, &periodSize) >= 0 && periodSize && bufferSize) {
++            m_periodFrames = periodSize;
++            m_bufferFrames = bufferSize;
++        } else {
++            m_periodFrames = requested.sampleRate / 100;
++            m_bufferFrames = m_periodFrames * 8;
++        }
++        m_format = requested;
++        actual = requested;
++
++        int count = m_alsa->pollCount(m_pcm);
++        if (count <= 0) {
++            error = "snd_pcm_poll_descriptors_count failed";
++            return false;
++        }
++        m_pollFds.resize(static_cast<size_t>(count) + 1);
++        return true;
++    }
++
++    size_t periodFrames() const final { return m_periodFrames; }
++    size_t bufferFrames() const final { return m_bufferFrames; }
++
++    bool prepare() final
++    {
++        char drain[64];
++        while (read(m_wake[0], drain, sizeof(drain)) > 0) { }
++        m_interrupted = false;
++        return m_pcm && m_alsa->prepare(m_pcm) >= 0;
++    }
++
++    long write(const float* interleaved, size_t frames) final
++    {
++        size_t samples = frames * m_format.channels;
++        m_scratch.resize(samples);
++        libavAudioFloatToS16(interleaved, m_scratch.data(), samples);
++
++        size_t done = 0;
++        while (done < frames) {
++            if (m_interrupted)
++                break;
++            long result = m_alsa->writei(m_pcm, m_scratch.data() + done * m_format.channels, frames - done);
++            if (result > 0) {
++                done += static_cast<size_t>(result);
++                continue;
++            }
++            if (result == -EAGAIN || !result) {
++                if (!waitForRoom())
++                    return -1;
++                continue;
++            }
++            if (m_alsa->recover(m_pcm, static_cast<int>(result), 1) < 0)
++                return -1;
++        }
++        return static_cast<long>(done);
++    }
++
++    size_t delayFrames() final
++    {
++        long delay = 0;
++        if (m_alsa->delay(m_pcm, &delay) < 0 || delay < 0)
++            return 0;
++        return static_cast<size_t>(delay);
++    }
++
++    void interrupt() final
++    {
++        m_interrupted = true;
++        char byte = 1;
++        (void)!::write(m_wake[1], &byte, 1);
++    }
++
++    void stop() final
++    {
++        if (m_pcm)
++            m_alsa->drop(m_pcm);
++    }
++
++private:
++    bool waitForRoom()
++    {
++        unsigned count = static_cast<unsigned>(m_pollFds.size() - 1);
++        if (m_alsa->pollDescriptors(m_pcm, m_pollFds.data(), count) < 0)
++            return false;
++        m_pollFds[count] = { m_wake[0], POLLIN, 0 };
++        while (true) {
++            if (poll(m_pollFds.data(), count + 1, -1) < 0) {
++                if (errno == EINTR)
++                    continue;
++                return false;
++            }
++            if (m_pollFds[count].revents & POLLIN)
++                return true; // interrupt(); write() sees the flag.
++            unsigned short revents = 0;
++            if (m_alsa->pollRevents(m_pcm, m_pollFds.data(), count, &revents) < 0)
++                return false;
++            if (revents & (POLLERR | POLLNVAL))
++                return true; // writei() reports the error, recover() handles an xrun.
++            if (revents & POLLOUT)
++                return true;
++        }
++    }
++
++    std::string m_device;
++    const ALSA* m_alsa { nullptr };
++    void* m_pcm { nullptr };
++    int m_wake[2] { -1, -1 };
++    std::atomic<bool> m_interrupted { false };
++    Format m_format;
++    size_t m_periodFrames { 480 };
++    size_t m_bufferFrames { 3840 };
++    std::vector<short> m_scratch;
++    std::vector<struct pollfd> m_pollFds;
++};
++
++std::unique_ptr<LibavAudioSink> createLibavAudioSinkALSA(const std::string& device)
++{
++    return std::make_unique<LibavAudioSinkALSA>(device);
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++} // namespace WebCore
++
++#else
++
++namespace WebCore {
++
++std::unique_ptr<LibavAudioSink> createLibavAudioSinkALSA(const std::string&)
++{
++    return nullptr;
++}
++
++} // namespace WebCore
++
++#endif // defined(__linux__)
++
++#endif // USE(LIBAV)
+diff --git a/Source/WebCore/platform/audio/libav/LibavAudioSinkOSS.cpp b/Source/WebCore/platform/audio/libav/LibavAudioSinkOSS.cpp
+new file mode 100644
+index 000000000..4963fac3e
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/LibavAudioSinkOSS.cpp
+@@ -0,0 +1,228 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavAudioSink.h"
++
++#if USE(LIBAV)
++
++#if defined(__FreeBSD__) || defined(__DragonFly__)
++
++#include <algorithm>
++#include <atomic>
++#include <cerrno>
++#include <cstring>
++#include <fcntl.h>
++#include <poll.h>
++#include <sys/ioctl.h>
++#include <sys/soundcard.h>
++#include <unistd.h>
++#include <vector>
++
++namespace WebCore {
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN // C APIs (libav, OSS, ALSA) work on raw buffers.
++
++// OSS output for FreeBSD (and NextBSD, whose sound(4) is FreeBSD's). The device is opened
++// non-blocking; write() waits in poll() for POLLOUT on the device or for the wake pipe.
++class LibavAudioSinkOSS final : public LibavAudioSink {
++public:
++    explicit LibavAudioSinkOSS(const std::string& device)
++        : m_device(device)
++    {
++    }
++
++    ~LibavAudioSinkOSS() final
++    {
++        if (m_fd >= 0)
++            ::close(m_fd);
++        for (int fd : m_wake) {
++            if (fd >= 0)
++                ::close(fd);
++        }
++    }
++
++    const char* name() const final { return "oss"; }
++
++    bool open(const Format& requested, Format& actual, std::string& error) final
++    {
++        if (pipe2(m_wake, O_CLOEXEC | O_NONBLOCK) < 0) {
++            error = std::string("pipe: ") + strerror(errno);
++            return false;
++        }
++
++        m_fd = ::open(m_device.c_str(), O_WRONLY | O_NONBLOCK | O_CLOEXEC);
++        if (m_fd < 0) {
++            error = "cannot open " + m_device + ": " + strerror(errno);
++            return false;
++        }
++
++        // Fragments first (OSS wants SETFRAGMENT before the other settings): about 10 ms each,
++        // 8 of them, so roughly 80 ms queued at most.
++        unsigned bytesPer10ms = std::max(64u, requested.sampleRate / 100 * requested.channels * 2);
++        int sizeSelector = 4;
++        while ((1u << (sizeSelector + 1)) <= bytesPer10ms && sizeSelector < 16)
++            ++sizeSelector;
++        int fragment = (8 << 16) | sizeSelector;
++        ioctl(m_fd, SNDCTL_DSP_SETFRAGMENT, &fragment); // A hint; drivers may ignore it.
++
++        int format = AFMT_S16_NE;
++        if (ioctl(m_fd, SNDCTL_DSP_SETFMT, &format) < 0 || format != AFMT_S16_NE) {
++            error = "device does not take 16-bit samples";
++            return false;
++        }
++
++        int channels = static_cast<int>(requested.channels);
++        if (ioctl(m_fd, SNDCTL_DSP_CHANNELS, &channels) < 0 || channels < 1) {
++            error = std::string("SNDCTL_DSP_CHANNELS: ") + strerror(errno);
++            return false;
++        }
++
++        int rate = static_cast<int>(requested.sampleRate);
++        if (ioctl(m_fd, SNDCTL_DSP_SPEED, &rate) < 0 || rate <= 0) {
++            error = std::string("SNDCTL_DSP_SPEED: ") + strerror(errno);
++            return false;
++        }
++
++        m_format.channels = static_cast<unsigned>(channels);
++        m_format.sampleRate = static_cast<unsigned>(rate);
++        m_frameBytes = m_format.channels * sizeof(short);
++
++        audio_buf_info info { };
++        if (!ioctl(m_fd, SNDCTL_DSP_GETOSPACE, &info) && info.fragsize > 0 && info.fragstotal > 0) {
++            m_periodFrames = std::max<size_t>(1, static_cast<size_t>(info.fragsize) / m_frameBytes);
++            m_bufferFrames = static_cast<size_t>(info.fragsize) * static_cast<size_t>(info.fragstotal) / m_frameBytes;
++        } else {
++            m_periodFrames = m_format.sampleRate / 100;
++            m_bufferFrames = m_periodFrames * 8;
++        }
++
++        actual = m_format;
++        return true;
++    }
++
++    size_t periodFrames() const final { return m_periodFrames; }
++    size_t bufferFrames() const final { return m_bufferFrames; }
++
++    bool prepare() final
++    {
++        char drain[64];
++        while (read(m_wake[0], drain, sizeof(drain)) > 0) { }
++        m_interrupted = false;
++        return m_fd >= 0;
++    }
++
++    long write(const float* interleaved, size_t frames) final
++    {
++        size_t samples = frames * m_format.channels;
++        m_scratch.resize(samples);
++        libavAudioFloatToS16(interleaved, m_scratch.data(), samples);
++
++        const char* bytes = reinterpret_cast<const char*>(m_scratch.data());
++        size_t total = samples * sizeof(short);
++        size_t done = 0;
++        while (done < total) {
++            if (m_interrupted)
++                break;
++            ssize_t result = ::write(m_fd, bytes + done, total - done);
++            if (result > 0) {
++                done += static_cast<size_t>(result);
++                continue;
++            }
++            if (result < 0 && errno == EINTR)
++                continue;
++            if (result < 0 && errno != EAGAIN)
++                return -1;
++            struct pollfd fds[2] = {
++                { m_fd, POLLOUT, 0 },
++                { m_wake[0], POLLIN, 0 },
++            };
++            if (poll(fds, 2, -1) < 0 && errno != EINTR)
++                return -1;
++            if (fds[0].revents & (POLLERR | POLLHUP | POLLNVAL))
++                return -1;
++        }
++        return static_cast<long>(done / m_frameBytes);
++    }
++
++    size_t delayFrames() final
++    {
++        int bytes = 0;
++        if (ioctl(m_fd, SNDCTL_DSP_GETODELAY, &bytes) < 0 || bytes < 0)
++            return 0;
++        return static_cast<size_t>(bytes) / m_frameBytes;
++    }
++
++    void interrupt() final
++    {
++        m_interrupted = true;
++        char byte = 1;
++        (void)!::write(m_wake[1], &byte, 1);
++    }
++
++    void stop() final
++    {
++#if defined(SNDCTL_DSP_HALT_OUTPUT)
++        ioctl(m_fd, SNDCTL_DSP_HALT_OUTPUT, nullptr);
++#else
++        ioctl(m_fd, SNDCTL_DSP_RESET, nullptr);
++#endif
++    }
++
++private:
++    std::string m_device;
++    int m_fd { -1 };
++    int m_wake[2] { -1, -1 };
++    std::atomic<bool> m_interrupted { false };
++    Format m_format;
++    size_t m_frameBytes { 4 };
++    size_t m_periodFrames { 480 };
++    size_t m_bufferFrames { 3840 };
++    std::vector<short> m_scratch;
++};
++
++std::unique_ptr<LibavAudioSink> createLibavAudioSinkOSS(const std::string& device)
++{
++    return std::make_unique<LibavAudioSinkOSS>(device);
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++} // namespace WebCore
++
++#else
++
++namespace WebCore {
++
++std::unique_ptr<LibavAudioSink> createLibavAudioSinkOSS(const std::string&)
++{
++    return nullptr;
++}
++
++} // namespace WebCore
++
++#endif // defined(__FreeBSD__) || defined(__DragonFly__)
++
++#endif // USE(LIBAV)
+diff --git a/Source/WebCore/platform/audio/libav/LibavAudioStream.cpp b/Source/WebCore/platform/audio/libav/LibavAudioStream.cpp
+new file mode 100644
+index 000000000..7877d734b
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/LibavAudioStream.cpp
+@@ -0,0 +1,299 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavAudioStream.h"
++
++#if USE(LIBAV)
++
++#include "LibavAudioSink.h"
++#include <algorithm>
++#include <cmath>
++#include <pthread.h>
++#if defined(__FreeBSD__) || defined(__DragonFly__)
++#include <pthread_np.h>
++#endif
++
++extern "C" {
++#include <libavutil/channel_layout.h>
++#include <libavutil/mathematics.h>
++#include <libavutil/samplefmt.h>
++#include <libswresample/swresample.h>
++}
++
++namespace WebCore {
++
++std::unique_ptr<LibavAudioStream> LibavAudioStream::create(RenderFunction&& render, unsigned sampleRate, unsigned channels, std::string* error, std::unique_ptr<LibavAudioSink>&& sink)
++{
++    std::string message;
++    if (!sampleRate || !channels) {
++        if (error)
++            *error = "bad format";
++        return nullptr;
++    }
++    std::unique_ptr<LibavAudioStream> stream(new LibavAudioStream(std::move(render), sampleRate, channels, std::move(sink)));
++    if (!stream->initialize(message)) {
++        if (error)
++            *error = message;
++        return nullptr;
++    }
++    return stream;
++}
++
++LibavAudioStream::LibavAudioStream(RenderFunction&& render, unsigned sampleRate, unsigned channels, std::unique_ptr<LibavAudioSink>&& sink)
++    : m_render(std::move(render))
++    , m_sink(std::move(sink))
++    , m_sampleRate(sampleRate)
++    , m_channels(channels)
++{
++}
++
++LibavAudioStream::~LibavAudioStream()
++{
++    stop();
++    if (m_resampler)
++        swr_free(&m_resampler);
++}
++
++const char* LibavAudioStream::sinkName() const
++{
++    return m_sink ? m_sink->name() : "none";
++}
++
++bool LibavAudioStream::initialize(std::string& error)
++{
++    if (!m_sink)
++        m_sink = createLibavAudioSink();
++    if (!m_sink) {
++        error = "no audio output on this system";
++        return false;
++    }
++
++    LibavAudioSink::Format requested { m_sampleRate, m_channels };
++    LibavAudioSink::Format actual;
++    if (!m_sink->open(requested, actual, error))
++        return false;
++    m_deviceRate = actual.sampleRate;
++    m_deviceChannels = actual.channels;
++
++    if (m_deviceRate != m_sampleRate || m_deviceChannels != m_channels) {
++        AVChannelLayout inLayout, outLayout;
++        av_channel_layout_default(&inLayout, static_cast<int>(m_channels));
++        av_channel_layout_default(&outLayout, static_cast<int>(m_deviceChannels));
++        int result = swr_alloc_set_opts2(&m_resampler, &outLayout, AV_SAMPLE_FMT_FLT, static_cast<int>(m_deviceRate), &inLayout, AV_SAMPLE_FMT_FLT, static_cast<int>(m_sampleRate), 0, nullptr);
++        av_channel_layout_uninit(&inLayout);
++        av_channel_layout_uninit(&outLayout);
++        if (result < 0 || swr_init(m_resampler) < 0) {
++            error = "cannot set up libswresample";
++            return false;
++        }
++    }
++
++    size_t devicePeriod = std::max<size_t>(1, m_sink->periodFrames());
++    m_clientPeriod = static_cast<size_t>(av_rescale_rnd(static_cast<int64_t>(devicePeriod), m_sampleRate, m_deviceRate, AV_ROUND_UP));
++    m_clientPeriod = std::clamp<size_t>(m_clientPeriod, 64, 8192);
++    m_clientBuffer.resize(m_clientPeriod * m_channels);
++    size_t deviceCapacity = static_cast<size_t>(av_rescale_rnd(static_cast<int64_t>(m_clientPeriod), m_deviceRate, m_sampleRate, AV_ROUND_UP)) + 256;
++    m_deviceBuffer.resize(deviceCapacity * m_deviceChannels);
++    return true;
++}
++
++void LibavAudioStream::resetCountersLocked()
++{
++    m_chunkHead = 0;
++    m_chunkSize = 0;
++    m_clientRendered = 0;
++    m_deviceWritten = 0;
++    m_delayAtSample = 0;
++    m_haveSample = false;
++    m_contentNext = m_heard;
++}
++
++bool LibavAudioStream::start()
++{
++    if (m_running)
++        return true;
++    if (m_failed || !m_sink->prepare())
++        return false;
++    if (m_resampler) {
++        // Forget what was buffered before the last stop().
++        swr_close(m_resampler);
++        if (swr_init(m_resampler) < 0)
++            return false;
++    }
++    {
++        std::lock_guard<std::mutex> locker(m_lock);
++        resetCountersLocked();
++    }
++    m_running = true;
++    m_thread = std::thread([this] { run(); });
++    return true;
++}
++
++void LibavAudioStream::stop()
++{
++    if (!m_thread.joinable())
++        return;
++    m_running = false;
++    m_sink->interrupt();
++    m_thread.join();
++
++    size_t delay = m_failed ? 0 : m_sink->delayFrames();
++    auto now = Clock::now();
++    {
++        std::lock_guard<std::mutex> locker(m_lock);
++        m_delayAtSample = std::min<uint64_t>(delay, m_deviceWritten);
++        m_sampleTime = now;
++        m_haveSample = true;
++        m_heard = positionLocked(now);
++        m_haveSample = false;
++    }
++    m_sink->stop();
++}
++
++double LibavAudioStream::positionFrames() const
++{
++    std::lock_guard<std::mutex> locker(m_lock);
++    if (!m_running)
++        return m_heard;
++    return positionLocked(Clock::now());
++}
++
++double LibavAudioStream::positionLocked(Clock::time_point now) const
++{
++    if (!m_haveSample || !m_chunkSize)
++        return m_heard;
++
++    // Device frames heard: what had been written minus what was queued when we last asked,
++    // plus the time since (the device drains in real time), never past what was written.
++    double queuedAtSample = static_cast<double>(m_deviceWritten) - static_cast<double>(m_delayAtSample);
++    double elapsed = std::chrono::duration<double>(now - m_sampleTime).count();
++    double playedDevice = std::min(queuedAtSample + std::max(0.0, elapsed) * m_deviceRate, static_cast<double>(m_deviceWritten));
++
++    auto slot = [this](size_t age) { return (m_chunkHead + chunkCount - 1 - age) % chunkCount; };
++
++    // Device frame to stream frame.
++    double clientIndex = m_deviceChunks[slot(m_chunkSize - 1)].clientStart;
++    for (size_t age = 0; age < m_chunkSize; ++age) {
++        const auto& chunk = m_deviceChunks[slot(age)];
++        if (playedDevice >= static_cast<double>(chunk.deviceStart)) {
++            double span = static_cast<double>(chunk.deviceEnd - chunk.deviceStart);
++            double fraction = span > 0 ? std::min(1.0, (playedDevice - static_cast<double>(chunk.deviceStart)) / span) : 1.0;
++            clientIndex = chunk.clientStart + fraction * (chunk.clientEnd - chunk.clientStart);
++            break;
++        }
++    }
++
++    // Stream frame to content frame (padding does not count).
++    const auto& oldest = m_renderChunks[slot(m_chunkSize - 1)];
++    double content = oldest.contentStart;
++    for (size_t age = 0; age < m_chunkSize; ++age) {
++        const auto& chunk = m_renderChunks[slot(age)];
++        if (clientIndex >= static_cast<double>(chunk.clientStart)) {
++            double offset = std::min(clientIndex - static_cast<double>(chunk.clientStart), static_cast<double>(chunk.contentFrames));
++            content = chunk.contentStart + std::max(0.0, offset);
++            break;
++        }
++    }
++    return std::max(content, m_heard);
++}
++
++void LibavAudioStream::run()
++{
++#if defined(__FreeBSD__) || defined(__DragonFly__)
++    pthread_set_name_np(pthread_self(), "LibavAudioOut");
++#elif defined(__linux__)
++    pthread_setname_np(pthread_self(), "LibavAudioOut");
++#endif
++
++    while (m_running) {
++        size_t produced = m_render(m_clientBuffer.data(), m_clientPeriod);
++        produced = std::min(produced, m_clientPeriod);
++        std::fill(m_clientBuffer.begin() + produced * m_channels, m_clientBuffer.end(), 0.0f);
++
++        const float* output = m_clientBuffer.data();
++        size_t outputFrames = m_clientPeriod;
++        double resamplerDelay = 0;
++        if (m_resampler) {
++            const uint8_t* in[1] = { reinterpret_cast<const uint8_t*>(m_clientBuffer.data()) };
++            uint8_t* out[1] = { reinterpret_cast<uint8_t*>(m_deviceBuffer.data()) };
++            int capacity = static_cast<int>(m_deviceBuffer.size() / m_deviceChannels);
++            int converted = swr_convert(m_resampler, out, capacity, in, static_cast<int>(m_clientPeriod));
++            if (converted < 0) {
++                m_failed = true;
++                break;
++            }
++            output = m_deviceBuffer.data();
++            outputFrames = static_cast<size_t>(converted);
++            resamplerDelay = static_cast<double>(swr_get_delay(m_resampler, m_sampleRate));
++        }
++
++        long written = outputFrames ? m_sink->write(output, outputFrames) : 0;
++        if (written < 0) {
++            m_failed = true;
++            break;
++        }
++        size_t delay = m_sink->delayFrames();
++        auto now = Clock::now();
++
++        std::lock_guard<std::mutex> locker(m_lock);
++        double previousClientEnd = m_chunkSize ? m_deviceChunks[(m_chunkHead + chunkCount - 1) % chunkCount].clientEnd : 0;
++        uint64_t clientStart = m_clientRendered;
++        m_clientRendered += m_clientPeriod;
++
++        RenderChunk& render = m_renderChunks[m_chunkHead];
++        render.clientStart = clientStart;
++        render.frames = m_clientPeriod;
++        render.contentFrames = produced;
++        render.contentStart = m_contentNext;
++        m_contentNext += static_cast<double>(produced);
++
++        DeviceChunk& device = m_deviceChunks[m_chunkHead];
++        device.deviceStart = m_deviceWritten;
++        device.deviceEnd = m_deviceWritten + static_cast<uint64_t>(written);
++        device.clientStart = previousClientEnd;
++        // An interrupted write carried only part of its frames.
++        double carried = outputFrames ? static_cast<double>(written) / static_cast<double>(outputFrames) : 0;
++        device.clientEnd = std::max(previousClientEnd, static_cast<double>(m_clientRendered) - resamplerDelay - (1.0 - carried) * static_cast<double>(m_clientPeriod));
++        m_deviceWritten = device.deviceEnd;
++
++        m_chunkHead = (m_chunkHead + 1) % chunkCount;
++        m_chunkSize = std::min(m_chunkSize + 1, chunkCount);
++
++        m_delayAtSample = std::min<uint64_t>(delay, m_deviceWritten);
++        m_sampleTime = now;
++        m_haveSample = true;
++    }
++}
++
++double LibavAudioStream::latencySeconds() const
++{
++    double deviceSeconds = m_deviceRate ? static_cast<double>(m_sink->bufferFrames()) / m_deviceRate : 0;
++    return deviceSeconds + static_cast<double>(m_clientPeriod) / m_sampleRate;
++}
++
++} // namespace WebCore
++
++#endif // USE(LIBAV)
+diff --git a/Source/WebCore/platform/audio/libav/LibavAudioStream.h b/Source/WebCore/platform/audio/libav/LibavAudioStream.h
+new file mode 100644
+index 000000000..d073121b5
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/LibavAudioStream.h
+@@ -0,0 +1,138 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if USE(LIBAV)
++
++#include "LibavAudioSink.h"
++#include <array>
++#include <atomic>
++#include <chrono>
++#include <cstdint>
++#include <functional>
++#include <memory>
++#include <mutex>
++#include <string>
++#include <thread>
++#include <vector>
++
++struct SwrContext;
++
++namespace WebCore {
++
++// The engine under AudioOutputLibav, in plain C++ so the standalone test can drive it.
++// A thread pulls interleaved float frames from the render function, converts them with
++// libswresample when the device rate or channel count differs, and writes them to the sink.
++class LibavAudioStream {
++public:
++    // Called on the output thread. Fills up to `frames` interleaved frames and returns how many
++    // it produced; the rest of the period is silence that does not advance position().
++    using RenderFunction = std::function<size_t(float* interleaved, size_t frames)>;
++
++    // Opens the sink chosen by createLibavAudioSink() (or the one given).
++    static std::unique_ptr<LibavAudioStream> create(RenderFunction&&, unsigned sampleRate, unsigned channels, std::string* error = nullptr, std::unique_ptr<LibavAudioSink>&& = nullptr);
++    ~LibavAudioStream();
++
++    bool start();
++    void stop();
++    bool isRunning() const { return m_running; }
++    bool hasFailed() const { return m_failed; }
++
++    // Frames of rendered content (not padding) that have reached the listener, in the
++    // stream's own rate. Moves smoothly between device writes. Frames rendered but thrown
++    // away by stop() are never counted: after start() it continues from what was heard.
++    double positionFrames() const;
++
++    // Time from render() to the listener: device buffer plus one period.
++    double latencySeconds() const;
++
++    unsigned sampleRate() const { return m_sampleRate; }
++    unsigned channels() const { return m_channels; }
++    size_t periodFrames() const { return m_clientPeriod; }
++    unsigned deviceSampleRate() const { return m_deviceRate; }
++    unsigned deviceChannels() const { return m_deviceChannels; }
++    const char* sinkName() const;
++
++private:
++    LibavAudioStream(RenderFunction&&, unsigned sampleRate, unsigned channels, std::unique_ptr<LibavAudioSink>&&);
++    bool initialize(std::string& error);
++    void run();
++
++    using Clock = std::chrono::steady_clock;
++
++    // One write to the device: device frames [deviceStart, deviceEnd) carry stream frames
++    // [clientStart, clientEnd) (they differ by the resampler's ratio and delay).
++    struct DeviceChunk {
++        uint64_t deviceStart { 0 };
++        uint64_t deviceEnd { 0 };
++        double clientStart { 0 };
++        double clientEnd { 0 };
++    };
++    // One render: stream frames [clientStart, clientStart + frames) of which the first
++    // contentFrames are content numbered from contentStart; the rest is padding.
++    struct RenderChunk {
++        uint64_t clientStart { 0 };
++        uint64_t frames { 0 };
++        uint64_t contentFrames { 0 };
++        double contentStart { 0 };
++    };
++    static constexpr size_t chunkCount = 64;
++    double positionLocked(Clock::time_point) const;
++    void resetCountersLocked();
++
++    RenderFunction m_render;
++    std::unique_ptr<LibavAudioSink> m_sink;
++    unsigned m_sampleRate;
++    unsigned m_channels;
++    unsigned m_deviceRate { 0 };
++    unsigned m_deviceChannels { 0 };
++    size_t m_clientPeriod { 0 };
++    SwrContext* m_resampler { nullptr };
++    std::vector<float> m_clientBuffer;
++    std::vector<float> m_deviceBuffer;
++
++    std::thread m_thread;
++    std::atomic<bool> m_running { false };
++    std::atomic<bool> m_failed { false };
++
++    // Shared between the output thread and position(); held only for a few instructions.
++    mutable std::mutex m_lock;
++    std::array<DeviceChunk, chunkCount> m_deviceChunks;
++    std::array<RenderChunk, chunkCount> m_renderChunks;
++    size_t m_chunkHead { 0 }; // next slot, shared by both rings (one render per write)
++    size_t m_chunkSize { 0 };
++    uint64_t m_clientRendered { 0 };
++    uint64_t m_deviceWritten { 0 };
++    uint64_t m_delayAtSample { 0 };
++    Clock::time_point m_sampleTime;
++    bool m_haveSample { false };
++    double m_contentNext { 0 }; // content index of the next rendered frame
++    double m_heard { 0 }; // frozen position while stopped
++};
++
++} // namespace WebCore
++
++#endif // USE(LIBAV)
+diff --git a/Source/WebCore/platform/audio/libav/LibavFFT.cpp b/Source/WebCore/platform/audio/libav/LibavFFT.cpp
+new file mode 100644
+index 000000000..c223272fe
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/LibavFFT.cpp
+@@ -0,0 +1,116 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavFFT.h"
++
++#if USE(LIBAV)
++
++#include <cstring>
++
++extern "C" {
++#include <libavutil/mem.h>
++#include <libavutil/tx.h>
++}
++
++namespace WebCore {
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN // C APIs (libav, OSS, ALSA) work on raw buffers.
++
++LibavFFT::LibavFFT(unsigned size)
++    : m_size(size)
++{
++}
++
++LibavFFT::~LibavFFT()
++{
++    av_tx_uninit(&m_forward);
++    av_tx_uninit(&m_inverse);
++    av_freep(&m_samples);
++    av_freep(&m_bins);
++}
++
++bool LibavFFT::ensure(bool inverse)
++{
++    if (m_size < 2)
++        return false;
++    if (!m_samples) {
++        m_samples = static_cast<float*>(av_malloc(sizeof(float) * m_size));
++        m_bins = static_cast<float*>(av_malloc(sizeof(AVComplexFloat) * binCount()));
++        if (!m_samples || !m_bins)
++            return false;
++    }
++    AVTXContext*& context = inverse ? m_inverse : m_forward;
++    void*& function = inverse ? m_inverseFunction : m_forwardFunction;
++    if (context)
++        return true;
++    float scale = inverse ? 1.0f / static_cast<float>(m_size) : 1.0f;
++    av_tx_fn transform = nullptr;
++    if (av_tx_init(&context, &transform, AV_TX_FLOAT_RDFT, inverse ? 1 : 0, static_cast<int>(m_size), &scale, 0) < 0 || !context) {
++        context = nullptr;
++        return false;
++    }
++    function = reinterpret_cast<void*>(transform);
++    return true;
++}
++
++bool LibavFFT::forward(const float* input, float* real, float* imag)
++{
++    if (!ensure(false))
++        return false;
++    memcpy(m_samples, input, sizeof(float) * m_size);
++    auto transform = reinterpret_cast<av_tx_fn>(m_forwardFunction);
++    transform(m_forward, m_bins, m_samples, sizeof(float));
++    auto* bins = reinterpret_cast<const AVComplexFloat*>(m_bins);
++    for (size_t i = 0; i < binCount(); ++i) {
++        real[i] = bins[i].re;
++        imag[i] = bins[i].im;
++    }
++    return true;
++}
++
++bool LibavFFT::inverse(const float* real, const float* imag, float* output)
++{
++    if (!ensure(true))
++        return false;
++    auto* bins = reinterpret_cast<AVComplexFloat*>(m_bins);
++    for (size_t i = 0; i < binCount(); ++i) {
++        bins[i].re = real[i];
++        bins[i].im = imag[i];
++    }
++    // A real signal has no imaginary part at DC and Nyquist.
++    bins[0].im = 0;
++    bins[binCount() - 1].im = 0;
++    auto transform = reinterpret_cast<av_tx_fn>(m_inverseFunction);
++    transform(m_inverse, m_samples, m_bins, sizeof(AVComplexFloat));
++    memcpy(output, m_samples, sizeof(float) * m_size);
++    return true;
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++} // namespace WebCore
++
++#endif // USE(LIBAV)
+diff --git a/Source/WebCore/platform/audio/libav/LibavFFT.h b/Source/WebCore/platform/audio/libav/LibavFFT.h
+new file mode 100644
+index 000000000..90896fb2b
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/LibavFFT.h
+@@ -0,0 +1,73 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if USE(LIBAV)
++
++#include <cstddef>
++
++struct AVTXContext;
++
++namespace WebCore {
++
++// Real FFT on libavutil's av_tx (AV_TX_FLOAT_RDFT), the engine behind FFTFrame for the libav
++// Web Audio backend. Plain C++ so the standalone test can check it.
++//
++// Layout matches the GStreamer FFTFrame it replaces: forward() gives size/2 + 1 complex bins
++// (DC in [0], Nyquist in [size/2]) unscaled; inverse() takes the same and returns size real
++// samples scaled by 1/size, so inverse(forward(x)) == x.
++class LibavFFT {
++public:
++    explicit LibavFFT(unsigned size);
++    ~LibavFFT();
++
++    LibavFFT(const LibavFFT&) = delete;
++    LibavFFT& operator=(const LibavFFT&) = delete;
++
++    unsigned size() const { return m_size; }
++    size_t binCount() const { return m_size / 2 + 1; }
++
++    // `input` holds size() samples; `real` and `imag` binCount() values. False on failure.
++    bool forward(const float* input, float* real, float* imag);
++    // `real` and `imag` hold binCount() values; `output` gets size() samples.
++    bool inverse(const float* real, const float* imag, float* output);
++
++private:
++    bool ensure(bool inverse);
++
++    unsigned m_size;
++    // Transforms are made on first use: HRTF builds many frames that never run an inverse.
++    AVTXContext* m_forward { nullptr };
++    AVTXContext* m_inverse { nullptr };
++    void* m_forwardFunction { nullptr };
++    void* m_inverseFunction { nullptr };
++    float* m_samples { nullptr }; // av_malloc'ed: av_tx wants aligned buffers
++    float* m_bins { nullptr }; // binCount() interleaved complex values
++};
++
++} // namespace WebCore
++
++#endif // USE(LIBAV)
+diff --git a/Source/WebCore/platform/audio/libav/test/build.sh b/Source/WebCore/platform/audio/libav/test/build.sh
+new file mode 100755
+index 000000000..44b20cac9
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/test/build.sh
+@@ -0,0 +1,16 @@
++#!/bin/sh
++# Builds and runs the standalone libav audio test inside the Debian chroot (needs
++# libavformat-dev libavcodec-dev libavutil-dev libswresample-dev). Never plays sound.
++set -e
++here=$(cd "$(dirname "$0")" && pwd)
++src=$here/..
++root=$here/../../../../../..
++out=${OUT:-/tmp/libav-audio-test}
++clang++ -std=c++20 -O1 -g -Wall -Wno-expansion-to-defined -I"$here/shim" -I"$src" \
++    "$here/libav-audio-test.cpp" "$src/LibavAudioSink.cpp" "$src/LibavAudioSinkALSA.cpp" "$src/LibavAudioSinkOSS.cpp" \
++    "$src/LibavAudioStream.cpp" "$src/LibavAudioDecoder.cpp" "$src/LibavFFT.cpp" \
++    $(pkg-config --cflags --libs libavformat libavcodec libavutil libswresample) -ldl -lpthread -o "$out"
++r=$root/Tools/TestWebKitAPI/Resources
++a=$root/Source/WebCore/platform/audio/resources
++export LIBAV_AUDIO_TEST_FILES="$r/glib/track.ogg:$r/cocoa/half-a-second-8000.mp3:$r/cocoa/aac-ld.m4a:$r/cocoa/opus.ogg:$a/Composite.wav:$a/IRC_Composite_C_R0195_T000_P000.wav"
++"$out"
+diff --git a/Source/WebCore/platform/audio/libav/test/libav-audio-test.cpp b/Source/WebCore/platform/audio/libav/test/libav-audio-test.cpp
+new file mode 100644
+index 000000000..6912aa18d
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/test/libav-audio-test.cpp
+@@ -0,0 +1,356 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++// Standalone test of the libav audio pieces that do not need WebKit: the output (file and null
++// sinks, resampling, position()), the in-memory decoder and the av_tx FFT.
++// Never plays sound: it only uses the file sink, the null sink and ALSA's "null" PCM.
++
++#include "config.h"
++#include "LibavAudioDecoder.h"
++#include "LibavAudioSink.h"
++#include "LibavAudioStream.h"
++#include "LibavFFT.h"
++
++#include <atomic>
++#include <chrono>
++#include <cmath>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <fstream>
++#include <iterator>
++#include <random>
++#include <thread>
++#include <vector>
++
++using namespace WebCore;
++
++static int failures = 0;
++#define CHECK(condition, ...) do { if (condition) { printf("  ok   "); } else { printf("  FAIL "); ++failures; } printf(__VA_ARGS__); printf("\n"); } while (0)
++
++struct Tone {
++    unsigned rate;
++    unsigned channels;
++    size_t total; // frames of tone, then the render function returns 0
++    double frequency { 440 };
++    float amplitude { 0.5f };
++    std::atomic<size_t> done { 0 };
++
++    size_t render(float* out, size_t frames)
++    {
++        size_t start = done;
++        size_t count = std::min(frames, total - std::min(total, start));
++        for (size_t i = 0; i < count; ++i) {
++            float value = amplitude * static_cast<float>(sin(2 * M_PI * frequency * static_cast<double>(start + i) / rate));
++            for (unsigned c = 0; c < channels; ++c)
++                out[i * channels + c] = value;
++        }
++        done = start + count;
++        return count;
++    }
++};
++
++struct Wav {
++    unsigned rate { 0 }, channels { 0 }, bits { 0 };
++    std::vector<int16_t> samples;
++    size_t frames() const { return channels ? samples.size() / channels : 0; }
++};
++
++static uint32_t le32(const unsigned char* p) { return p[0] | p[1] << 8 | p[2] << 16 | static_cast<uint32_t>(p[3]) << 24; }
++static uint16_t le16(const unsigned char* p) { return static_cast<uint16_t>(p[0] | p[1] << 8); }
++
++static std::vector<unsigned char> readFile(const char* path)
++{
++    std::ifstream file(path, std::ios::binary);
++    return std::vector<unsigned char>(std::istreambuf_iterator<char>(file), { });
++}
++
++static bool parseWav(const std::vector<unsigned char>& bytes, Wav& wav)
++{
++    if (bytes.size() < 44 || memcmp(bytes.data(), "RIFF", 4) || memcmp(bytes.data() + 8, "WAVE", 4))
++        return false;
++    wav.channels = le16(&bytes[22]);
++    wav.rate = le32(&bytes[24]);
++    wav.bits = le16(&bytes[34]);
++    uint32_t dataBytes = le32(&bytes[40]);
++    if (memcmp(&bytes[36], "data", 4) || 44 + dataBytes > bytes.size())
++        return false;
++    wav.samples.resize(dataBytes / 2);
++    for (size_t i = 0; i < wav.samples.size(); ++i)
++        wav.samples[i] = static_cast<int16_t>(le16(&bytes[44 + 2 * i]));
++    return true;
++}
++
++static void wavStats(const Wav& wav, int& peak, size_t& lastLoud)
++{
++    peak = 0;
++    lastLoud = 0;
++    for (size_t i = 0; i < wav.samples.size(); ++i) {
++        int value = std::abs(static_cast<int>(wav.samples[i]));
++        peak = std::max(peak, value);
++        if (value > 64)
++            lastLoud = i / wav.channels + 1;
++    }
++}
++
++// A sink that pretends the device runs at another rate, to drive libswresample.
++class ForcedRateSink final : public LibavAudioSink {
++public:
++    ForcedRateSink(std::unique_ptr<LibavAudioSink>&& inner, unsigned rate)
++        : m_inner(std::move(inner)), m_rate(rate) { }
++    const char* name() const final { return "forced-rate"; }
++    bool open(const Format& requested, Format& actual, std::string& error) final
++    {
++        Format forced { m_rate, requested.channels };
++        return m_inner->open(forced, actual, error);
++    }
++    size_t periodFrames() const final { return m_inner->periodFrames(); }
++    size_t bufferFrames() const final { return m_inner->bufferFrames(); }
++    bool prepare() final { return m_inner->prepare(); }
++    long write(const float* data, size_t frames) final { return m_inner->write(data, frames); }
++    size_t delayFrames() final { return m_inner->delayFrames(); }
++    void interrupt() final { m_inner->interrupt(); }
++    void stop() final { m_inner->stop(); }
++private:
++    std::unique_ptr<LibavAudioSink> m_inner;
++    unsigned m_rate;
++};
++
++static double runTone(Tone& tone, std::unique_ptr<LibavAudioSink>&& sink, double seconds, double* maxClockError = nullptr)
++{
++    std::string error;
++    auto stream = LibavAudioStream::create([&tone](float* out, size_t frames) { return tone.render(out, frames); }, tone.rate, tone.channels, &error, std::move(sink));
++    if (!stream) {
++        printf("  stream: %s\n", error.c_str());
++        return -1;
++    }
++    printf("  sink %s, %u Hz -> device %u Hz, period %zu, latency %.1f ms\n", stream->sinkName(), stream->sampleRate(), stream->deviceSampleRate(), stream->periodFrames(), stream->latencySeconds() * 1000);
++    auto begin = std::chrono::steady_clock::now();
++    stream->start();
++    double worst = 0;
++    double previous = 0;
++    bool monotonic = true;
++    while (true) {
++        std::this_thread::sleep_for(std::chrono::milliseconds(20));
++        double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
++        double position = stream->positionFrames() / tone.rate;
++        if (position < previous)
++            monotonic = false;
++        previous = position;
++        // The device starts draining at the first write, so while the tone plays the heard
++        // position follows the wall clock since start() (latency is how far rendering runs ahead).
++        double toneSeconds = static_cast<double>(tone.total) / tone.rate;
++        if (elapsed > 0.1 && position < toneSeconds - 0.05)
++            worst = std::max(worst, std::fabs(elapsed - position));
++        if (elapsed >= seconds)
++            break;
++    }
++    stream->stop();
++    CHECK(monotonic, "position() never goes backwards");
++    if (maxClockError)
++        *maxClockError = worst;
++    return stream->positionFrames();
++}
++
++static void testFileSink()
++{
++    printf("tone 1 s 440 Hz at 48000 Hz stereo into the file sink:\n");
++    const char* path = "/tmp/libav-audio-test-48k.wav";
++    Tone tone { 48000, 2, 48000 };
++    double clockError = 0;
++    double heard = runTone(tone, createLibavAudioSinkFile(path), 1.6, &clockError);
++    CHECK(std::fabs(heard - 48000) < 1, "position() stops at the content length: %.1f frames (padding not counted)", heard);
++    CHECK(clockError < 0.03, "position() follows the wall clock within %.1f ms", clockError * 1000);
++
++    Wav wav;
++    CHECK(parseWav(readFile(path), wav), "WAV parses: %u Hz, %u ch, %u bits, %zu frames", wav.rate, wav.channels, wav.bits, wav.frames());
++    int peak = 0;
++    size_t lastLoud = 0;
++    wavStats(wav, peak, lastLoud);
++    CHECK(wav.rate == 48000 && wav.channels == 2 && wav.bits == 16, "format is 48000 Hz stereo s16");
++    CHECK(wav.frames() >= 48000 && wav.frames() < 48000 * 1.8, "length %zu frames (tone + paced silence)", wav.frames());
++    CHECK(std::abs(peak - 16384) < 40, "peak %d (expected ~16384 for amplitude 0.5)", peak);
++    CHECK(lastLoud >= 47990 && lastLoud <= 48000, "tone ends at frame %zu", lastLoud);
++}
++
++static void testResampling()
++{
++    printf("tone 1 s at 44100 Hz mono into a 48000 Hz device (libswresample):\n");
++    const char* path = "/tmp/libav-audio-test-resampled.wav";
++    Tone tone { 44100, 1, 44100 };
++    double heard = runTone(tone, std::make_unique<ForcedRateSink>(createLibavAudioSinkFile(path), 48000), 1.6);
++    CHECK(std::fabs(heard - 44100) < 2, "position() in stream frames: %.1f (expected 44100)", heard);
++    Wav wav;
++    CHECK(parseWav(readFile(path), wav), "WAV parses: %u Hz, %u ch, %zu frames", wav.rate, wav.channels, wav.frames());
++    int peak = 0;
++    size_t lastLoud = 0;
++    wavStats(wav, peak, lastLoud);
++    CHECK(wav.rate == 48000, "device rate 48000");
++    CHECK(std::abs(static_cast<long>(lastLoud) - 48000) < 64, "tone ends near frame 48000 of the device stream: %zu", lastLoud);
++    CHECK(peak > 16000 && peak < 17200, "peak %d after resampling", peak);
++}
++
++static void testNullAndStop()
++{
++    printf("null sink, stop and restart:\n");
++    Tone tone { 48000, 2, 48000 * 10 };
++    std::string error;
++    auto stream = LibavAudioStream::create([&tone](float* out, size_t frames) { return tone.render(out, frames); }, 48000, 2, &error, createLibavAudioSinkNull());
++    CHECK(!!stream, "null sink opens");
++    if (!stream)
++        return;
++    stream->start();
++    std::this_thread::sleep_for(std::chrono::milliseconds(500));
++    stream->stop();
++    double atStop = stream->positionFrames() / 48000.0;
++    double rendered = static_cast<double>(tone.done) / 48000.0;
++    CHECK(atStop > 0.35 && atStop < 0.52, "heard %.3f s after 0.5 s (rendered %.3f s)", atStop, rendered);
++    std::this_thread::sleep_for(std::chrono::milliseconds(200));
++    CHECK(stream->positionFrames() / 48000.0 == atStop, "position() frozen while stopped");
++    stream->start();
++    std::this_thread::sleep_for(std::chrono::milliseconds(300));
++    double after = stream->positionFrames() / 48000.0;
++    stream->stop();
++    CHECK(after > atStop + 0.15 && after < atStop + 0.32, "continues after restart: %.3f s", after);
++}
++
++static void testALSANull()
++{
++    printf("ALSA via dlopen on ALSA's \"null\" PCM (discards audio, never a device):\n");
++    auto sink = createLibavAudioSinkALSA("null");
++    if (!sink) {
++        printf("  skip: ALSA backend not built\n");
++        return;
++    }
++    Tone tone { 48000, 2, 48000 / 2 };
++    std::string error;
++    auto stream = LibavAudioStream::create([&tone](float* out, size_t frames) { return tone.render(out, frames); }, 48000, 2, &error, std::move(sink));
++    if (!stream) {
++        printf("  skip: %s\n", error.c_str());
++        return;
++    }
++    stream->start();
++    std::this_thread::sleep_for(std::chrono::milliseconds(300));
++    stream->stop();
++    CHECK(tone.done > 0 && !stream->hasFailed(), "wrote %zu frames, heard %.0f", tone.done.load(), stream->positionFrames());
++}
++
++static void testDecode()
++{
++    printf("decode the 48 kHz WAV from memory:\n");
++    auto bytes = readFile("/tmp/libav-audio-test-48k.wav");
++    Wav wav;
++    parseWav(bytes, wav);
++    LibavDecodedAudio decoded;
++    std::string error;
++    bool ok = decodeLibavAudioFromMemory(bytes.data(), bytes.size(), 0, decoded, error);
++    CHECK(ok, "decodes at the file rate %s", error.c_str());
++    if (!ok)
++        return;
++    CHECK(decoded.sampleRate == 48000 && decoded.channels.size() == 2, "%u Hz, %zu channels", decoded.sampleRate, decoded.channels.size());
++    CHECK(decoded.length() == wav.frames(), "length %zu == %zu", decoded.length(), wav.frames());
++    float peak = 0;
++    for (float v : decoded.channels[0])
++        peak = std::max(peak, std::fabs(v));
++    CHECK(std::fabs(peak - 0.5f) < 0.002f, "peak %.4f", peak);
++
++    ok = decodeLibavAudioFromMemory(bytes.data(), bytes.size(), 44100, decoded, error);
++    double expected = static_cast<double>(wav.frames()) * 44100 / 48000;
++    CHECK(ok && decoded.sampleRate == 44100 && std::fabs(decoded.length() - expected) < 4, "resampled to 44100: %zu frames (expected %.0f)", decoded.length(), expected);
++
++    // Garbage must fail cleanly.
++    std::vector<uint8_t> junk(4096, 0x5a);
++    CHECK(!decodeLibavAudioFromMemory(junk.data(), junk.size(), 0, decoded, error), "junk rejected: %s", error.c_str());
++
++    // LIBAV_AUDIO_TEST_FILES: colon-separated files to decode at 44100 Hz (build.sh passes
++    // some of WebKit's own test media and HRTF resources).
++    if (const char* list = getenv("LIBAV_AUDIO_TEST_FILES")) {
++        std::string files(list);
++        size_t start = 0;
++        while (start < files.size()) {
++            size_t end = files.find(':', start);
++            if (end == std::string::npos)
++                end = files.size();
++            std::string path = files.substr(start, end - start);
++            start = end + 1;
++            auto other = readFile(path.c_str());
++            ok = !other.empty() && decodeLibavAudioFromMemory(other.data(), other.size(), 44100, decoded, error);
++            float filePeak = 0;
++            for (auto& channel : decoded.channels) {
++                for (float v : channel)
++                    filePeak = std::max(filePeak, std::fabs(v));
++            }
++            const char* name = strrchr(path.c_str(), '/');
++            CHECK(ok && decoded.length() && filePeak > 0, "%s: %u Hz, %zu ch, %zu frames (%.3f s), peak %.3f %s", name ? name + 1 : path.c_str(), decoded.sampleRate, decoded.channels.size(), decoded.length(), decoded.length() / 44100.0, filePeak, ok ? "" : error.c_str());
++        }
++    }
++}
++
++static void testFFT()
++{
++    printf("av_tx FFT:\n");
++    std::mt19937 random(1234);
++    std::uniform_real_distribution<float> distribution(-1, 1);
++    double worst = 0;
++    bool allOk = true;
++    for (unsigned size = 4; size <= 32768; size *= 2) {
++        LibavFFT fft(size);
++        std::vector<float> input(size), output(size), real(fft.binCount()), imag(fft.binCount());
++        for (auto& v : input)
++            v = distribution(random);
++        allOk = allOk && fft.forward(input.data(), real.data(), imag.data()) && fft.inverse(real.data(), imag.data(), output.data());
++        for (unsigned i = 0; i < size; ++i)
++            worst = std::max(worst, static_cast<double>(std::fabs(output[i] - input[i])));
++    }
++    CHECK(allOk, "all sizes 4..32768 transform");
++    CHECK(worst < 1e-5, "round trip max error %.2g", worst);
++
++    // A cosine at bin 8 of a 128-point transform: X[8] = N/2 real, nothing elsewhere.
++    LibavFFT fft(128);
++    std::vector<float> input(128), real(65), imag(65);
++    for (unsigned i = 0; i < 128; ++i)
++        input[i] = static_cast<float>(cos(2 * M_PI * 8 * i / 128));
++    fft.forward(input.data(), real.data(), imag.data());
++    double leak = 0;
++    for (unsigned k = 0; k < 65; ++k) {
++        if (k != 8)
++            leak = std::max(leak, static_cast<double>(std::hypot(real[k], imag[k])));
++    }
++    CHECK(std::fabs(real[8] - 64) < 1e-3 && std::fabs(imag[8]) < 1e-3 && leak < 1e-3, "unscaled forward: X[8] = %.4f%+.4fi, leak %.2g", real[8], imag[8], leak);
++}
++
++int main()
++{
++    // Make sure nothing picks a real device by accident.
++    setenv("WEBKIT_LIBAV_AUDIO_OUTPUT", "null", 1);
++    testFFT();
++    testFileSink();
++    testResampling();
++    testNullAndStop();
++    testALSANull();
++    testDecode();
++    printf(failures ? "%d FAILED\n" : "all passed\n", failures);
++    return failures ? 1 : 0;
++}
+diff --git a/Source/WebCore/platform/audio/libav/test/shim/config.h b/Source/WebCore/platform/audio/libav/test/shim/config.h
+new file mode 100644
+index 000000000..ada0e13b7
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/test/shim/config.h
+@@ -0,0 +1,31 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++// Stand-in for WebKit's config.h so the plain-C++ parts of the libav audio code build alone.
++#pragma once
++#define USE(feature) (defined USE_##feature && USE_##feature)
++#define USE_LIBAV 1
++#define WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++#define WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
+diff --git a/Source/WebCore/platform/graphics/gstreamer/WebKitAudioSinkGStreamer.cpp b/Source/WebCore/platform/graphics/gstreamer/WebKitAudioSinkGStreamer.cpp
+index 990420a7c..4cfed7f19 100644
+--- a/Source/WebCore/platform/graphics/gstreamer/WebKitAudioSinkGStreamer.cpp
++++ b/Source/WebCore/platform/graphics/gstreamer/WebKitAudioSinkGStreamer.cpp
+@@ -99,7 +99,7 @@ static GRefPtr<GstPad> webKitAudioSinkRegisterProducer(WebKitAudioSink* sink)
+     auto* priv = sink->priv;
+     std::optional<int> forcedSampleRate;
+     std::optional<GstClockTime> periodTime;
+-#if ENABLE(WEB_AUDIO)
++#if ENABLE(WEB_AUDIO) && !USE(LIBAV_WEBAUDIO)
+     if (priv->role == "webaudio"_s) {
+         // Match the interaudiosrc period-time with the size of the buffers pushed by the WebAudio
+         // source, otherwise the inter elements accumulate the audio in chunks that don't match the
+diff --git a/Source/cmake/LibavChecks.cmake b/Source/cmake/LibavChecks.cmake
+index c14981291..370909c15 100644
+--- a/Source/cmake/LibavChecks.cmake
++++ b/Source/cmake/LibavChecks.cmake
+@@ -3,5 +3,11 @@
+ 
+ if (USE_LIBAV)
+     find_package(PkgConfig REQUIRED)
+-    pkg_check_modules(LIBAV REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil)
++    pkg_check_modules(LIBAV REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswresample)
++
++    # Without GStreamer, Web Audio can only be the libav one. The option is
++    # already exposed to cmakeconfig.h, which is written later with this value.
++    if (ENABLE_WEB_AUDIO AND NOT USE_GSTREAMER)
++        set(USE_LIBAV_WEBAUDIO ON)
++    endif ()
+ endif ()
+diff --git a/Source/cmake/LibavDefinitions.cmake b/Source/cmake/LibavDefinitions.cmake
+index 5979005b6..d1898d474 100644
+--- a/Source/cmake/LibavDefinitions.cmake
++++ b/Source/cmake/LibavDefinitions.cmake
+@@ -6,3 +6,9 @@
+ # need GStreamer (see GStreamerDependencies.cmake).
+ 
+ WEBKIT_OPTION_DEFINE(USE_LIBAV "Whether to enable the media engine on FFmpeg's libav* libraries" PRIVATE OFF)
++
++# Web Audio on libav (AudioDestination, decodeAudioData, FFTFrame) instead of
++# GStreamer. Always on when USE_GSTREAMER is off (see LibavChecks.cmake); with
++# GStreamer on it is a choice, and GStreamer then keeps only the media players.
++WEBKIT_OPTION_DEFINE(USE_LIBAV_WEBAUDIO "Whether Web Audio uses the libav engine instead of GStreamer" PRIVATE OFF)
++WEBKIT_OPTION_DEPEND(USE_LIBAV_WEBAUDIO USE_LIBAV)

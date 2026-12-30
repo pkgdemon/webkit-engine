@@ -1,0 +1,550 @@
+From: Joseph Maloney
+Subject: [libav] Capture: refusals fail getDisplayMedia, safe frame scaling (phase 4, #39)
+
+getDisplayMedia waits for the plugin to start the screen stream, so a refusal rejects the promise; adaptVideoFrame scales libav frames with libswscale instead of casting them to GStreamer frames; a frame counter with WEBKIT_LIBAV_DEBUG=1.
+
+- libav capture: refusals fail getDisplayMedia, frame scaling, debug counter (from capture dbe86fff1)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/Source/WebCore/platform/LibavCapture.cmake b/Source/WebCore/platform/LibavCapture.cmake
+index 6928e35df..08e53bfa3 100644
+--- a/Source/WebCore/platform/LibavCapture.cmake
++++ b/Source/WebCore/platform/LibavCapture.cmake
+@@ -10,6 +10,7 @@
+ 
+ if (ENABLE_MEDIA_STREAM AND USE_LIBAV_CAPTURE)
+     list(APPEND WebCore_PRIVATE_INCLUDE_DIRECTORIES
++        "${WEBCORE_DIR}/platform/audio/libav"
+         "${WEBCORE_DIR}/platform/mediastream/libav"
+     )
+ 
+@@ -21,6 +22,7 @@ if (ENABLE_MEDIA_STREAM AND USE_LIBAV_CAPTURE)
+         platform/mediastream/libav/LibavPluginAudioOutput.cpp
+         platform/mediastream/libav/LibavVideoCaptureSource.cpp
+         platform/mediastream/libav/LibavVideoFrameConverter.cpp
++        platform/mediastream/libav/LibavVideoFrameResize.cpp
+         platform/mediastream/libav/RealtimeMediaSourceCenterLibav.cpp
+     )
+ 
+diff --git a/Source/WebCore/platform/mediastream/RealtimeMediaSource.cpp b/Source/WebCore/platform/mediastream/RealtimeMediaSource.cpp
+index 3438a742b..3e088ff24 100644
+--- a/Source/WebCore/platform/mediastream/RealtimeMediaSource.cpp
++++ b/Source/WebCore/platform/mediastream/RealtimeMediaSource.cpp
+@@ -59,6 +59,10 @@
+ #include "VideoFrameGStreamer.h"
+ #endif
+ 
++#if USE(LIBAV_CAPTURE)
++#include "LibavVideoFrameResize.h"
++#endif
++
+ namespace WebCore {
+ 
+ struct VideoFrameAdaptor {
+@@ -313,6 +317,11 @@ VideoFrameRotation RealtimeMediaSource::videoFrameRotation() const
+ 
+ static RefPtr<VideoFrame> adaptVideoFrame(VideoFrameAdaptor& adaptor, VideoFrame& videoFrame, IntSize desiredSize)
+ {
++#if USE(LIBAV_CAPTURE)
++    // libav capture: VideoFrameLibav, scaled with libswscale.
++    if (videoFrame.isLibav())
++        return resizeLibavVideoFrame(videoFrame, desiredSize);
++#endif
+ #if PLATFORM(COCOA)
+     if (!adaptor.imageTransferSession || adaptor.imageTransferSession->pixelFormat() != videoFrame.pixelFormat())
+         adaptor.imageTransferSession = ImageTransferSessionVT::create(videoFrame.pixelFormat(), true);
+@@ -324,6 +333,8 @@ static RefPtr<VideoFrame> adaptVideoFrame(VideoFrameAdaptor& adaptor, VideoFrame
+     return adaptor.imageTransferSession->convertVideoFrame(videoFrame, desiredSize);
+ #elif USE(GSTREAMER)
+     UNUSED_PARAM(adaptor);
++    if (!videoFrame.isGStreamer())
++        return nullptr;
+     return reinterpret_cast<VideoFrameGStreamer&>(videoFrame).resizeTo(desiredSize);
+ #else
+     UNUSED_PARAM(adaptor);
+diff --git a/Source/WebCore/platform/mediastream/gstreamer/GStreamerMediaStreamSource.cpp b/Source/WebCore/platform/mediastream/gstreamer/GStreamerMediaStreamSource.cpp
+index a774177ac..baf19067d 100644
+--- a/Source/WebCore/platform/mediastream/gstreamer/GStreamerMediaStreamSource.cpp
++++ b/Source/WebCore/platform/mediastream/gstreamer/GStreamerMediaStreamSource.cpp
+@@ -349,7 +349,7 @@ public:
+         if (!parent || !m_isObserving)
+             return;
+ 
+-#if USE(LIBAV_WEBRTC)
++#if USE(LIBAV_WEBRTC) || USE(LIBAV_CAPTURE)
+         // Remote tracks carry libav frames then (libwebrtc/libav/); this source only takes GStreamer ones.
+         if (!videoFrame.isGStreamer())
+             return;
+@@ -422,7 +422,7 @@ public:
+         if (receivedAudioSampleBeforeVideo())
+             return;
+ 
+-#if USE(LIBAV_WEBRTC)
++#if USE(LIBAV_WEBRTC) || USE(LIBAV_CAPTURE)
+         if (audioData.kind() != PlatformAudioData::Kind::GStreamerAudioData)
+             return;
+ #endif
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.cpp b/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.cpp
+index 8d0a9fe02..62f41afc6 100644
+--- a/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.cpp
++++ b/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.cpp
+@@ -82,6 +82,7 @@ LibavAudioCaptureSource::LibavAudioCaptureSource(const CaptureDevice& device, Li
+     : RealtimeMediaSource(device, WTF::move(hashSalts), pageIdentifier)
+     , m_device(WTF::move(pluginDevice))
+ {
++    m_deliveryCounter.setLabel(makeString(m_device.persistentId, " ("_s, m_device.name, ')'));
+     // The device's preferred rate until a page asks for another.
+     if (!m_device.audioModes.isEmpty() && m_device.audioModes[0].rate)
+         setSampleRate(m_device.audioModes[0].rate);
+@@ -132,6 +133,7 @@ void LibavAudioCaptureSource::closeStream()
+ 
+ void LibavAudioCaptureSource::startProducingData()
+ {
++    m_deliveryCounter.reset();
+     if (!openStream())
+         captureFailed();
+ }
+@@ -203,6 +205,8 @@ void LibavAudioCaptureSource::audioCaptured(const wkmedia_audio_buffer& buffer)
+     LibavAudioStreamDescription description(frame);
+     av_frame_free(&frame);
+     audioSamplesAvailable(presentationTime, data, description, buffer.frames);
++    // Audio frames: one sample on each channel.
++    m_deliveryCounter.delivered(buffer.frames);
+ }
+ 
+ void LibavAudioCaptureSource::stateChangedCallback(void* context, uint32_t state, int error)
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.h b/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.h
+index 4c9948461..7f094477e 100644
+--- a/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.h
++++ b/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.h
+@@ -29,6 +29,7 @@
+ 
+ #include <WebCore/CaptureDevice.h>
+ #include <WebCore/MediaDeviceHashSalts.h>
++#include "LibavCaptureDebug.h"
+ #include "LibavMediaPlugins.h"
+ #include <WebCore/RealtimeMediaSource.h>
+ #include <WebCore/RealtimeMediaSourceFactory.h>
+@@ -71,6 +72,7 @@ private:
+     std::unique_ptr<LibavMediaPlugins::Stream> m_stream;
+     uint64_t m_framesCaptured { 0 }; // the plugin's thread's
+     uint32_t m_streamRate { 0 };
++    LibavDeliveryCounter m_deliveryCounter; // the plugin's thread's
+     std::optional<RealtimeMediaSourceCapabilities> m_capabilities;
+     std::optional<RealtimeMediaSourceSettings> m_currentSettings;
+ };
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavCaptureDebug.h b/Source/WebCore/platform/mediastream/libav/LibavCaptureDebug.h
+new file mode 100644
+index 000000000..48ab1978a
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/LibavCaptureDebug.h
+@@ -0,0 +1,79 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
++
++#include <atomic>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <wtf/MonotonicTime.h>
++#include <wtf/text/WTFString.h>
++
++namespace WebCore {
++
++// With WEBKIT_LIBAV_DEBUG=1, a capture source says on stderr, once a second,
++// how many frames it has handed to its observers: "frames delivered N".
++inline bool libavCaptureDebugEnabled()
++{
++    static const bool enabled = [] {
++        const char* value = getenv("WEBKIT_LIBAV_DEBUG");
++        return value && !strcmp(value, "1");
++    }();
++    return enabled;
++}
++
++// Used from the one thread that delivers a source's frames.
++class LibavDeliveryCounter {
++public:
++    void setLabel(String&& label) { m_label = WTF::move(label); }
++
++    void delivered(uint64_t frames = 1)
++    {
++        if (!libavCaptureDebugEnabled())
++            return;
++        m_delivered += frames;
++        auto now = MonotonicTime::now();
++        if (!m_lastLog)
++            m_lastLog = now;
++        else if (now - m_lastLog >= 1_s) {
++            m_lastLog = now;
++            fprintf(stderr, "wkmedia: %s: frames delivered %llu\n", makeUTF8CString(m_label).legacyCStringPointer(), static_cast<unsigned long long>(m_delivered));
++        }
++    }
++
++    void reset() { m_delivered = 0; m_lastLog = { }; }
++
++private:
++    String m_label;
++    uint64_t m_delivered { 0 };
++    MonotonicTime m_lastLog;
++};
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavVideoCaptureSource.cpp b/Source/WebCore/platform/mediastream/libav/LibavVideoCaptureSource.cpp
+index ca40033ad..d430f27e3 100644
+--- a/Source/WebCore/platform/mediastream/libav/LibavVideoCaptureSource.cpp
++++ b/Source/WebCore/platform/mediastream/libav/LibavVideoCaptureSource.cpp
+@@ -111,11 +111,53 @@ LibavVideoCaptureSource::LibavVideoCaptureSource(const CaptureDevice& device, Li
+     // A screen's own size until the first frame says otherwise.
+     if (isDisplay() && !m_device.videoModes.isEmpty())
+         setIntrinsicSize({ static_cast<int>(m_device.videoModes[0].width), static_cast<int>(m_device.videoModes[0].height) }, false);
++    m_deliveryCounter.setLabel(makeString(m_device.persistentId, " ("_s, m_device.name, ')'));
+ }
+ 
+ LibavVideoCaptureSource::~LibavVideoCaptureSource()
+ {
+     closeStream();
++    if (auto callback = std::exchange(m_whenReadyCallback, { }))
++        callback({ "Source no longer needed"_s, MediaAccessDenialReason::InvalidAccess });
++}
++
++void LibavVideoCaptureSource::whenReady(CompletionHandler<void(CaptureSourceError&&)>&& callback)
++{
++    // A camera's permission is WebKit's own prompt, already answered.
++    if (!isDisplay() || m_stream) {
++        callback({ });
++        return;
++    }
++
++    // The plugin's start() says RUNNING or DENIED (or FAILED), maybe from
++    // within start() itself; readyStateReached() answers on the main thread.
++    m_whenReadyCallback = WTF::move(callback);
++    m_waitingUntilReady = true;
++    if (!openStream()) {
++        m_waitingUntilReady = false;
++        if (auto callback = std::exchange(m_whenReadyCallback, { }))
++            callback({ "The screen could not be captured"_s, MediaAccessDenialReason::HardwareError });
++    }
++}
++
++void LibavVideoCaptureSource::readyStateReached(uint32_t state, int error)
++{
++    ASSERT(isMainThread());
++    m_waitingUntilReady = false;
++    auto callback = std::exchange(m_whenReadyCallback, { });
++    if (!callback)
++        return;
++    if (state == WKMEDIA_STREAM_RUNNING) {
++        callback({ });
++        return;
++    }
++    WTFLogAlways("wkmedia: %s %s (%s)", makeUTF8CString(m_device.persistentId).legacyCStringPointer(),
++        state == WKMEDIA_STREAM_DENIED ? "was refused" : "failed", strerror(error < 0 ? -error : error));
++    closeStream();
++    if (state == WKMEDIA_STREAM_DENIED)
++        callback({ "The user or the system refused screen capture"_s, MediaAccessDenialReason::PermissionDenied });
++    else
++        callback({ "The screen could not be captured"_s, MediaAccessDenialReason::HardwareError });
+ }
+ 
+ static double modeFrameRate(const wkmedia_video_mode& mode)
+@@ -245,6 +287,10 @@ void LibavVideoCaptureSource::closeStream()
+ 
+ void LibavVideoCaptureSource::startProducingData()
+ {
++    m_deliveryCounter.reset();
++    // Opened already by whenReady().
++    if (m_stream)
++        return;
+     if (!openStream())
+         captureFailed();
+ }
+@@ -343,16 +389,24 @@ void LibavVideoCaptureSource::videoFrameAvailable(const wkmedia_video_frame& fra
+     VideoFrameTimeMetadata metadata;
+     metadata.captureTime = captureTime.secondsSinceEpoch();
+     dispatchVideoFrameToObservers(videoFrame.get(), metadata);
++    m_deliveryCounter.delivered();
+ }
+ 
+ void LibavVideoCaptureSource::streamStateChanged(uint32_t state, int error)
+ {
+-    if (state == WKMEDIA_STREAM_RUNNING)
++    bool answersWhenReady = m_waitingUntilReady.exchange(false);
++    if (state == WKMEDIA_STREAM_RUNNING && !answersWhenReady)
+         return;
+-    callOnMainThread([weakThis = ThreadSafeWeakPtr { *this }, state, error] {
++    callOnMainThread([weakThis = ThreadSafeWeakPtr { *this }, state, error, answersWhenReady] {
+         RefPtr protectedThis = weakThis.get();
+         if (!protectedThis)
+             return;
++        if (answersWhenReady) {
++            protectedThis->readyStateReached(state, error);
++            return;
++        }
++        if (state == WKMEDIA_STREAM_RUNNING)
++            return;
+         switch (state) {
+         case WKMEDIA_STREAM_STOPPED:
+             // The user stopped sharing in the system's own UI.
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavVideoCaptureSource.h b/Source/WebCore/platform/mediastream/libav/LibavVideoCaptureSource.h
+index 9a7b24838..595665f6a 100644
+--- a/Source/WebCore/platform/mediastream/libav/LibavVideoCaptureSource.h
++++ b/Source/WebCore/platform/mediastream/libav/LibavVideoCaptureSource.h
+@@ -29,10 +29,13 @@
+ 
+ #include <WebCore/CaptureDevice.h>
+ #include <WebCore/MediaDeviceHashSalts.h>
++#include "LibavCaptureDebug.h"
+ #include "LibavMediaPlugins.h"
+ #include "LibavVideoFrameConverter.h"
+ #include <WebCore/RealtimeMediaSourceFactory.h>
+ #include <WebCore/RealtimeVideoCaptureSource.h>
++#include <atomic>
++#include <wtf/CompletionHandler.h>
+ #include <wtf/Lock.h>
+ 
+ namespace WebCore {
+@@ -60,6 +63,12 @@ private:
+     CaptureDevice::DeviceType deviceType() const final { return m_deviceType; }
+     bool isDisplay() const { return CaptureDevice::isVideoScreenShare(m_deviceType); }
+ 
++    // A screen or window is opened here already, so that the system's (or
++    // the user's) refusal fails getDisplayMedia() instead of ending a track
++    // the page already has.
++    void whenReady(CompletionHandler<void(CaptureSourceError&&)>&&) final;
++    void readyStateReached(uint32_t state, int error);
++
+     void startProducingData() final;
+     void stopProducingData() final;
+     // A screen or window is asked for at the size the page wants (a plugin
+@@ -87,6 +96,9 @@ private:
+     IntSize m_lastFrameSize WTF_GUARDED_BY_LOCK(m_sizeLock);
+     std::optional<RealtimeMediaSourceCapabilities> m_capabilities;
+     std::optional<RealtimeMediaSourceSettings> m_currentSettings;
++    CompletionHandler<void(CaptureSourceError&&)> m_whenReadyCallback; // main thread's
++    std::atomic<bool> m_waitingUntilReady { false };
++    LibavDeliveryCounter m_deliveryCounter; // the plugin's thread's
+ };
+ 
+ } // namespace WebCore
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavVideoFrameResize.cpp b/Source/WebCore/platform/mediastream/libav/LibavVideoFrameResize.cpp
+new file mode 100644
+index 000000000..65e162fec
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/LibavVideoFrameResize.cpp
+@@ -0,0 +1,104 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavVideoFrameResize.h"
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
++
++#include "VideoFrameLibav.h"
++
++extern "C" {
++#include <libavutil/frame.h>
++#include <libavutil/pixdesc.h>
++#include <libswscale/swscale.h>
++}
++
++namespace WebCore {
++
++namespace {
++
++// One cached scaler a thread: frames of a source are adapted on the thread
++// that delivers them, and sws_getCachedContext() only rebuilds it when the
++// sizes or formats change.
++struct ThreadScaler {
++    ~ThreadScaler() { sws_freeContext(context); }
++    SwsContext* context { nullptr };
++};
++
++}
++
++RefPtr<VideoFrame> resizeLibavVideoFrame(VideoFrame& videoFrame, const IntSize& size)
++{
++    auto* libavFrame = dynamicDowncast<VideoFrameLibav>(videoFrame);
++    if (!libavFrame || size.isEmpty())
++        return nullptr;
++    const AVFrame* source = libavFrame->avFrame();
++    if (!source || source->width <= 0 || source->height <= 0)
++        return nullptr;
++
++    auto format = static_cast<AVPixelFormat>(source->format);
++    // Formats libswscale can't write (hardware, bitstream) become I420.
++    auto outputFormat = sws_isSupportedOutput(format) ? format : AV_PIX_FMT_YUV420P;
++    if (!sws_isSupportedInput(format))
++        return nullptr;
++
++    // Chroma-subsampled formats want even sizes.
++    int width = size.width(), height = size.height();
++    if (auto* descriptor = av_pix_fmt_desc_get(outputFormat)) {
++        int xAlign = 1 << descriptor->log2_chroma_w, yAlign = 1 << descriptor->log2_chroma_h;
++        width = std::max(xAlign, (width + xAlign - 1) / xAlign * xAlign);
++        height = std::max(yAlign, (height + yAlign - 1) / yAlign * yAlign);
++    }
++
++    static thread_local ThreadScaler scaler;
++    scaler.context = sws_getCachedContext(scaler.context, source->width, source->height, format,
++        width, height, outputFormat, SWS_BILINEAR, nullptr, nullptr, nullptr);
++    if (!scaler.context)
++        return nullptr;
++
++    AVFrame* scaled = av_frame_alloc();
++    if (!scaled)
++        return nullptr;
++    scaled->format = outputFormat;
++    scaled->width = width;
++    scaled->height = height;
++    if (av_frame_get_buffer(scaled, 0) < 0 || av_frame_copy_props(scaled, source) < 0) {
++        av_frame_free(&scaled);
++        return nullptr;
++    }
++    if (sws_scale(scaler.context, source->data, source->linesize, 0, source->height, scaled->data, scaled->linesize) <= 0) {
++        av_frame_free(&scaled);
++        return nullptr;
++    }
++
++    auto result = VideoFrameLibav::create(scaled, videoFrame.presentationTime(), videoFrame.rotation(), videoFrame.isMirrored());
++    av_frame_free(&scaled);
++    return result;
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavVideoFrameResize.h b/Source/WebCore/platform/mediastream/libav/LibavVideoFrameResize.h
+new file mode 100644
+index 000000000..b1055608d
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/LibavVideoFrameResize.h
+@@ -0,0 +1,44 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
++
++#include <wtf/Forward.h>
++
++namespace WebCore {
++
++class IntSize;
++class VideoFrame;
++
++// RealtimeMediaSource::adaptVideoFrame() for libav capture frames: a
++// VideoFrameLibav scaled to `size` with libswscale, in its own pixel format.
++// Null if the frame is not a VideoFrameLibav or can't be scaled.
++RefPtr<VideoFrame> resizeLibavVideoFrame(VideoFrame&, const IntSize&);
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeOutgoingAudioSourceLibWebRTC.cpp b/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeOutgoingAudioSourceLibWebRTC.cpp
+index c2a54a0df..2d9e402dc 100644
+--- a/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeOutgoingAudioSourceLibWebRTC.cpp
++++ b/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeOutgoingAudioSourceLibWebRTC.cpp
+@@ -75,6 +75,11 @@ static inline GstAudioInfo libwebrtcAudioFormat(int sampleRate, size_t channelCo
+ void RealtimeOutgoingAudioSourceLibWebRTC::audioSamplesAvailable(const MediaTime&, const PlatformAudioData& audioData, const AudioStreamDescription& streamDescription, size_t /* sampleCount */)
+ {
+     DisableMallocRestrictionsForCurrentThreadScope disableMallocRestrictions;
++#if USE(LIBAV_CAPTURE)
++    // libav capture gives LibavAudioData; GStreamer's WebRTC can't send it.
++    if (audioData.kind() != PlatformAudioData::Kind::GStreamerAudioData)
++        return;
++#endif
+     auto data = static_cast<const GStreamerAudioData&>(audioData);
+     auto desc = static_cast<const GStreamerAudioStreamDescription&>(streamDescription);
+ 
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeOutgoingVideoSourceLibWebRTC.cpp b/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeOutgoingVideoSourceLibWebRTC.cpp
+index a329692a8..cef16d544 100644
+--- a/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeOutgoingVideoSourceLibWebRTC.cpp
++++ b/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeOutgoingVideoSourceLibWebRTC.cpp
+@@ -59,6 +59,11 @@ RealtimeOutgoingVideoSourceLibWebRTC::RealtimeOutgoingVideoSourceLibWebRTC(Ref<M
+ 
+ void RealtimeOutgoingVideoSourceLibWebRTC::videoFrameAvailable(VideoFrame& videoFrame, VideoFrameTimeMetadata)
+ {
++#if USE(LIBAV_CAPTURE)
++    // libav capture gives VideoFrameLibav; GStreamer's WebRTC can't send it.
++    if (!videoFrame.isGStreamer())
++        return;
++#endif
+     switch (videoFrame.rotation()) {
+     case VideoFrame::Rotation::None:
+         m_currentRotation = webrtc::kVideoRotation_0;

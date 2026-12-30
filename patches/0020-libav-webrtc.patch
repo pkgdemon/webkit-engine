@@ -1,0 +1,2583 @@
+From: Joseph Maloney
+Subject: [libav] WebRTC media glue on libav (phase 5, #40)
+
+libwebrtc's codecs and frames without GStreamer: built-in VP8/VP9 encoders and decoders, H.264 decoding on libavcodec, frame conversion both ways, incoming/outgoing audio and video sources, and a MediaStream track audio renderer on AudioOutputLibav. One shared LibavAudioData in platform/audio/libav. Under USE_LIBAV_WEBRTC.
+
+- libav WebRTC: libwebrtc media glue on libav (new files)
+- libav WebRTC: USE_LIBAV_WEBRTC option and hooks
+- libav WebRTC: GStreamerMediaStreamSource ignores libav frames and audio
+- libav WebRTC: AV1 decoding through WebCore dav1d decoder when ENABLE(AV1)
+- libav: one LibavAudioData, in platform/audio/libav, for capture, WebRTC and Web Audio
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/Source/WebCore/platform/Libav.cmake b/Source/WebCore/platform/Libav.cmake
+index 7f7a81dda..912057bc1 100644
+--- a/Source/WebCore/platform/Libav.cmake
++++ b/Source/WebCore/platform/Libav.cmake
+@@ -18,3 +18,4 @@ list(APPEND WebCore_LIBRARIES
+ 
+ include(platform/LibavAudio.cmake)
+ include(platform/LibavCapture.cmake)
++include(platform/LibavWebRTC.cmake)
+diff --git a/Source/WebCore/platform/LibavCapture.cmake b/Source/WebCore/platform/LibavCapture.cmake
+index d45a6ae50..6928e35df 100644
+--- a/Source/WebCore/platform/LibavCapture.cmake
++++ b/Source/WebCore/platform/LibavCapture.cmake
+@@ -15,7 +15,6 @@ if (ENABLE_MEDIA_STREAM AND USE_LIBAV_CAPTURE)
+ 
+     list(APPEND WebCore_SOURCES
+         platform/mediastream/libav/LibavAudioCaptureSource.cpp
+-        platform/mediastream/libav/LibavAudioData.cpp
+         platform/mediastream/libav/LibavCaptureDeviceManager.cpp
+         platform/mediastream/libav/LibavMediaPlugins.cpp
+         platform/mediastream/libav/LibavMockMediaPlugin.cpp
+diff --git a/Source/WebCore/platform/LibavWebRTC.cmake b/Source/WebCore/platform/LibavWebRTC.cmake
+new file mode 100644
+index 000000000..6cc919b89
+--- /dev/null
++++ b/Source/WebCore/platform/LibavWebRTC.cmake
+@@ -0,0 +1,32 @@
++# Copyright (C) 2026 Joseph Maloney
++# SPDX-License-Identifier: BSD-2-Clause
++#
++# WebRTC (libwebrtc) media glue on libav instead of GStreamer: video codec
++# factories, frame conversion, incoming and outgoing audio and video sources,
++# and the MediaStream audio renderer on AudioOutputLibav. Built with
++# USE_LIBAV_WEBRTC (on by itself when GStreamer is off), see
++# LibavDefinitions.cmake. Needs phase 1 (playback): VideoFrameLibav,
++# LibavDecoder, and libswscale + libswresample in PkgConfig::LIBAV.
++
++if (USE_LIBAV_WEBRTC)
++    list(APPEND WebCore_PRIVATE_INCLUDE_DIRECTORIES
++        "${WEBCORE_DIR}/platform/audio/libav"
++        "${WEBCORE_DIR}/platform/graphics/libav"
++        "${WEBCORE_DIR}/platform/mediastream/libwebrtc/libav"
++    )
++
++    list(APPEND WebCore_PRIVATE_FRAMEWORK_HEADERS
++        platform/mediastream/libwebrtc/libav/LibWebRTCProviderLibav.h
++    )
++
++    list(APPEND WebCore_SOURCES
++        platform/mediastream/libwebrtc/libav/AudioMediaStreamTrackRendererLibav.cpp
++        platform/mediastream/libwebrtc/libav/LibWebRTCProviderLibav.cpp
++        platform/mediastream/libwebrtc/libav/LibavVideoDecoderFactory.cpp
++        platform/mediastream/libwebrtc/libav/LibavWebRTCVideoFrame.cpp
++        platform/mediastream/libwebrtc/libav/RealtimeIncomingAudioSourceLibav.cpp
++        platform/mediastream/libwebrtc/libav/RealtimeIncomingVideoSourceLibav.cpp
++        platform/mediastream/libwebrtc/libav/RealtimeOutgoingAudioSourceLibav.cpp
++        platform/mediastream/libwebrtc/libav/RealtimeOutgoingVideoSourceLibav.cpp
++    )
++endif ()
+diff --git a/Source/WebCore/platform/audio/AudioStreamDescription.h b/Source/WebCore/platform/audio/AudioStreamDescription.h
+index bc35e0010..0506a7b9f 100644
+--- a/Source/WebCore/platform/audio/AudioStreamDescription.h
++++ b/Source/WebCore/platform/audio/AudioStreamDescription.h
+@@ -35,7 +35,7 @@ struct PlatformDescription {
+         None,
+         CAAudioStreamBasicType,
+         GStreamerAudioStreamDescription,
+-        LibavAudioStreamDescription, // mediastream/libav/LibavAudioData.h
++        LibavAudioStreamDescription, // audio/libav/LibavAudioData.h
+     } type { None };
+     Variant<std::nullptr_t, const AudioStreamBasicDescription*> description;
+ };
+diff --git a/Source/WebCore/platform/audio/PlatformAudioData.h b/Source/WebCore/platform/audio/PlatformAudioData.h
+index 39f10372f..222103a10 100644
+--- a/Source/WebCore/platform/audio/PlatformAudioData.h
++++ b/Source/WebCore/platform/audio/PlatformAudioData.h
+@@ -38,7 +38,7 @@ public:
+         None,
+         WebAudioBufferList,
+         GStreamerAudioData,
+-        LibavAudioData, // mediastream/libav/LibavAudioData.h
++        LibavAudioData, // audio/libav/LibavAudioData.h
+     };
+ 
+     virtual Kind kind() const { return Kind::None; }
+diff --git a/Source/WebCore/platform/audio/libav/LibavAudioData.h b/Source/WebCore/platform/audio/libav/LibavAudioData.h
+new file mode 100644
+index 000000000..eeef04987
+--- /dev/null
++++ b/Source/WebCore/platform/audio/libav/LibavAudioData.h
+@@ -0,0 +1,151 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if USE(LIBAV)
++
++#include "AudioStreamDescription.h"
++#include "PlatformAudioData.h"
++#include <wtf/TZoneMallocInlines.h>
++#include <wtf/TypeCasts.h>
++
++extern "C" {
++#include <libavutil/channel_layout.h>
++#include <libavutil/frame.h>
++#include <libavutil/samplefmt.h>
++}
++
++namespace WebCore {
++
++// PCM audio as a referenced AVFrame: what libav media sources (WebRTC's
++// incoming audio, libav capture) hand to RealtimeMediaSource observers in
++// audioSamplesAvailable(), and what libav consumers (WebRTC's outgoing audio,
++// AudioMediaStreamTrackRendererLibav) read. OS-neutral, header-only shared by
++// libav capture, WebRTC and Web Audio.
++class LibavAudioData final : public PlatformAudioData {
++    WTF_MAKE_TZONE_ALLOCATED_INLINE(LibavAudioData);
++public:
++    // Takes its own reference on the frame's buffers.
++    explicit LibavAudioData(const AVFrame* frame)
++        : m_frame(av_frame_alloc())
++    {
++        if (m_frame && frame)
++            av_frame_ref(m_frame, frame);
++    }
++    ~LibavAudioData() { av_frame_free(&m_frame); }
++
++    LibavAudioData(const LibavAudioData&) = delete;
++    LibavAudioData& operator=(const LibavAudioData&) = delete;
++
++    const AVFrame* frame() const { return m_frame; }
++    AVFrame* avFrame() const { return m_frame; }
++    size_t numberOfFrames() const { return m_frame ? m_frame->nb_samples : 0; }
++    size_t frameCount() const { return numberOfFrames(); }
++
++    Kind kind() const final { return Kind::LibavAudioData; }
++
++private:
++    AVFrame* m_frame { nullptr };
++};
++
++class LibavAudioStreamDescription final : public AudioStreamDescription {
++public:
++    LibavAudioStreamDescription(AVSampleFormat format, double sampleRate, unsigned channels)
++        : m_format(format)
++        , m_sampleRate(sampleRate)
++        , m_channels(channels)
++    {
++    }
++
++    explicit LibavAudioStreamDescription(const AVFrame& frame)
++        : LibavAudioStreamDescription(static_cast<AVSampleFormat>(frame.format), frame.sample_rate, frame.ch_layout.nb_channels)
++    {
++    }
++
++    explicit LibavAudioStreamDescription(const AVFrame* frame)
++        : LibavAudioStreamDescription(*frame)
++    {
++    }
++
++    AVSampleFormat sampleFormat() const { return m_format; }
++    int avSampleFormat() const { return m_format; }
++
++    const PlatformDescription& platformDescription() const final
++    {
++        m_platformDescription = { PlatformDescription::LibavAudioStreamDescription, nullptr };
++        return m_platformDescription;
++    }
++
++    PCMFormat format() const final
++    {
++        switch (av_get_packed_sample_fmt(m_format)) {
++        case AV_SAMPLE_FMT_U8: return Uint8;
++        case AV_SAMPLE_FMT_S16: return Int16;
++        case AV_SAMPLE_FMT_S32: return Int32;
++        case AV_SAMPLE_FMT_FLT: return Float32;
++        case AV_SAMPLE_FMT_DBL: return Float64;
++        default: return None;
++        }
++    }
++
++    double sampleRate() const final { return m_sampleRate; }
++    bool isInterleaved() const final { return !av_sample_fmt_is_planar(m_format); }
++    bool isSignedInteger() const final
++    {
++        auto packed = av_get_packed_sample_fmt(m_format);
++        return packed == AV_SAMPLE_FMT_S16 || packed == AV_SAMPLE_FMT_S32 || packed == AV_SAMPLE_FMT_S64;
++    }
++    bool isFloat() const final
++    {
++        auto packed = av_get_packed_sample_fmt(m_format);
++        return packed == AV_SAMPLE_FMT_FLT || packed == AV_SAMPLE_FMT_DBL;
++    }
++    bool isNativeEndian() const final { return true; }
++
++    uint32_t numberOfInterleavedChannels() const final { return isInterleaved() ? m_channels : 1; }
++    uint32_t numberOfChannelStreams() const final { return isInterleaved() ? 1 : m_channels; }
++    uint32_t numberOfChannels() const final { return m_channels; }
++    uint32_t sampleWordSize() const final { return av_get_bytes_per_sample(m_format); }
++
++    bool operator==(const LibavAudioStreamDescription& other) const
++    {
++        return m_format == other.m_format && m_sampleRate == other.m_sampleRate && m_channels == other.m_channels;
++    }
++
++private:
++    AVSampleFormat m_format { AV_SAMPLE_FMT_NONE };
++    double m_sampleRate { 0 };
++    unsigned m_channels { 0 };
++    mutable PlatformDescription m_platformDescription;
++};
++
++} // namespace WebCore
++
++SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::LibavAudioData)
++static bool isType(const WebCore::PlatformAudioData& data) { return data.kind() == WebCore::PlatformAudioData::Kind::LibavAudioData; }
++SPECIALIZE_TYPE_TRAITS_END()
++
++#endif // USE(LIBAV)
+diff --git a/Source/WebCore/platform/mediastream/AudioMediaStreamTrackRenderer.cpp b/Source/WebCore/platform/mediastream/AudioMediaStreamTrackRenderer.cpp
+index d46ed02fb..2fb2f24da 100644
+--- a/Source/WebCore/platform/mediastream/AudioMediaStreamTrackRenderer.cpp
++++ b/Source/WebCore/platform/mediastream/AudioMediaStreamTrackRenderer.cpp
+@@ -33,6 +33,8 @@
+ 
+ #if PLATFORM(COCOA)
+ #include "AudioMediaStreamTrackRendererCocoa.h"
++#elif USE(LIBAV_WEBRTC)
++#include "AudioMediaStreamTrackRendererLibav.h"
+ #endif
+ 
+ #if USE(LIBWEBRTC)
+@@ -51,6 +53,8 @@ RefPtr<AudioMediaStreamTrackRenderer> AudioMediaStreamTrackRenderer::create(Init
+ {
+ #if PLATFORM(COCOA)
+     return AudioMediaStreamTrackRendererCocoa::create(WTF::move(init));
++#elif USE(LIBAV_WEBRTC)
++    return AudioMediaStreamTrackRendererLibav::create(WTF::move(init));
+ #else
+     UNUSED_PARAM(init);
+     return nullptr;
+diff --git a/Source/WebCore/platform/mediastream/gstreamer/GStreamerMediaStreamSource.cpp b/Source/WebCore/platform/mediastream/gstreamer/GStreamerMediaStreamSource.cpp
+index 205a281fb..a774177ac 100644
+--- a/Source/WebCore/platform/mediastream/gstreamer/GStreamerMediaStreamSource.cpp
++++ b/Source/WebCore/platform/mediastream/gstreamer/GStreamerMediaStreamSource.cpp
+@@ -349,6 +349,11 @@ public:
+         if (!parent || !m_isObserving)
+             return;
+ 
++#if USE(LIBAV_WEBRTC)
++        // Remote tracks carry libav frames then (libwebrtc/libav/); this source only takes GStreamer ones.
++        if (!videoFrame.isGStreamer())
++            return;
++#endif
+         updateFirstVideoSampleSeenFlag();
+ 
+         auto videoFrameSize = videoFrame.presentationSize();
+@@ -417,6 +422,10 @@ public:
+         if (receivedAudioSampleBeforeVideo())
+             return;
+ 
++#if USE(LIBAV_WEBRTC)
++        if (audioData.kind() != PlatformAudioData::Kind::GStreamerAudioData)
++            return;
++#endif
+         const auto& data = static_cast<const GStreamerAudioData&>(audioData);
+         GRefPtr<GstSample> sample = data.getSample();
+         if (m_track->enabled()) {
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavAudioData.cpp b/Source/WebCore/platform/mediastream/libav/LibavAudioData.cpp
+deleted file mode 100644
+index d59d938d2..000000000
+--- a/Source/WebCore/platform/mediastream/libav/LibavAudioData.cpp
++++ /dev/null
+@@ -1,122 +0,0 @@
+-/*
+- * Copyright (C) 2026 Joseph Maloney
+- *
+- * Redistribution and use in source and binary forms, with or without
+- * modification, are permitted provided that the following conditions
+- * are met:
+- * 1. Redistributions of source code must retain the above copyright
+- *    notice, this list of conditions and the following disclaimer.
+- * 2. Redistributions in binary form must reproduce the above copyright
+- *    notice, this list of conditions and the following disclaimer in the
+- *    documentation and/or other materials provided with the distribution.
+- *
+- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+- * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+- * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+- * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+- * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+- * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+- * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+- * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+- * SUCH DAMAGE.
+- */
+-
+-#include "config.h"
+-#include "LibavAudioData.h"
+-
+-#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+-
+-extern "C" {
+-#include <libavutil/channel_layout.h>
+-#include <libavutil/frame.h>
+-#include <libavutil/samplefmt.h>
+-}
+-
+-WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
+-
+-namespace WebCore {
+-
+-LibavAudioData::LibavAudioData(const AVFrame* frame)
+-    : m_frame(av_frame_alloc())
+-{
+-    if (m_frame && av_frame_ref(m_frame, frame) < 0)
+-        av_frame_free(&m_frame);
+-}
+-
+-LibavAudioData::~LibavAudioData()
+-{
+-    av_frame_free(&m_frame);
+-}
+-
+-size_t LibavAudioData::frameCount() const
+-{
+-    return m_frame ? m_frame->nb_samples : 0;
+-}
+-
+-LibavAudioStreamDescription::LibavAudioStreamDescription(int sampleFormat, double sampleRate, uint32_t channels)
+-    : m_sampleFormat(sampleFormat)
+-    , m_sampleRate(sampleRate)
+-    , m_channels(channels)
+-{
+-}
+-
+-LibavAudioStreamDescription::LibavAudioStreamDescription(const AVFrame* frame)
+-    : m_sampleFormat(frame->format)
+-    , m_sampleRate(frame->sample_rate)
+-    , m_channels(frame->ch_layout.nb_channels)
+-{
+-}
+-
+-const PlatformDescription& LibavAudioStreamDescription::platformDescription() const
+-{
+-    m_platformDescription = { PlatformDescription::LibavAudioStreamDescription, nullptr };
+-    return m_platformDescription;
+-}
+-
+-AudioStreamDescription::PCMFormat LibavAudioStreamDescription::format() const
+-{
+-    switch (av_get_packed_sample_fmt(static_cast<AVSampleFormat>(m_sampleFormat))) {
+-    case AV_SAMPLE_FMT_U8:
+-        return Uint8;
+-    case AV_SAMPLE_FMT_S16:
+-        return Int16;
+-    case AV_SAMPLE_FMT_S32:
+-        return Int32;
+-    case AV_SAMPLE_FMT_FLT:
+-        return Float32;
+-    case AV_SAMPLE_FMT_DBL:
+-        return Float64;
+-    default:
+-        return None;
+-    }
+-}
+-
+-bool LibavAudioStreamDescription::isInterleaved() const
+-{
+-    return !av_sample_fmt_is_planar(static_cast<AVSampleFormat>(m_sampleFormat));
+-}
+-
+-bool LibavAudioStreamDescription::isSignedInteger() const
+-{
+-    auto pcm = format();
+-    return pcm == Int16 || pcm == Int32;
+-}
+-
+-bool LibavAudioStreamDescription::isFloat() const
+-{
+-    auto pcm = format();
+-    return pcm == Float32 || pcm == Float64;
+-}
+-
+-uint32_t LibavAudioStreamDescription::sampleWordSize() const
+-{
+-    return av_get_bytes_per_sample(static_cast<AVSampleFormat>(m_sampleFormat));
+-}
+-
+-} // namespace WebCore
+-
+-WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
+-
+-#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavAudioData.h b/Source/WebCore/platform/mediastream/libav/LibavAudioData.h
+deleted file mode 100644
+index 22930b59d..000000000
+--- a/Source/WebCore/platform/mediastream/libav/LibavAudioData.h
++++ /dev/null
+@@ -1,96 +0,0 @@
+-/*
+- * Copyright (C) 2026 Joseph Maloney
+- *
+- * Redistribution and use in source and binary forms, with or without
+- * modification, are permitted provided that the following conditions
+- * are met:
+- * 1. Redistributions of source code must retain the above copyright
+- *    notice, this list of conditions and the following disclaimer.
+- * 2. Redistributions in binary form must reproduce the above copyright
+- *    notice, this list of conditions and the following disclaimer in the
+- *    documentation and/or other materials provided with the distribution.
+- *
+- * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+- * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+- * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+- * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+- * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+- * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+- * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+- * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+- * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+- * SUCH DAMAGE.
+- */
+-
+-#pragma once
+-
+-#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+-
+-#include "AudioStreamDescription.h"
+-#include "PlatformAudioData.h"
+-#include <wtf/TypeCasts.h>
+-
+-struct AVFrame;
+-
+-namespace WebCore {
+-
+-// Captured audio as libav holds it: a referenced AVFrame (packed or planar
+-// samples, any AVSampleFormat), what a libav-based consumer (WebRTC's
+-// outgoing audio, MediaRecorder, Web Audio's MediaStream source) takes from
+-// RealtimeMediaSource::audioSamplesAvailable() and converts with
+-// libswresample.
+-class LibavAudioData final : public PlatformAudioData {
+-public:
+-    // Takes its own reference (av_frame_ref); the caller keeps `frame`.
+-    explicit LibavAudioData(const AVFrame*);
+-    ~LibavAudioData();
+-
+-    AVFrame* avFrame() const { return m_frame; }
+-    size_t frameCount() const;
+-
+-private:
+-    Kind kind() const final { return Kind::LibavAudioData; }
+-    AVFrame* m_frame { nullptr };
+-};
+-
+-// The format of LibavAudioData: an AVSampleFormat, rate and channel count.
+-class LibavAudioStreamDescription final : public AudioStreamDescription {
+-public:
+-    LibavAudioStreamDescription(int avSampleFormat, double sampleRate, uint32_t channels);
+-    explicit LibavAudioStreamDescription(const AVFrame*);
+-
+-    int avSampleFormat() const { return m_sampleFormat; }
+-
+-    const PlatformDescription& platformDescription() const final;
+-    PCMFormat format() const final;
+-    double sampleRate() const final { return m_sampleRate; }
+-    bool isPCM() const final { return format() != None; }
+-    bool isInterleaved() const final;
+-    bool isSignedInteger() const final;
+-    bool isFloat() const final;
+-    bool isNativeEndian() const final { return true; }
+-    uint32_t numberOfInterleavedChannels() const final { return isInterleaved() ? m_channels : 1; }
+-    uint32_t numberOfChannelStreams() const final { return isInterleaved() ? 1 : m_channels; }
+-    uint32_t numberOfChannels() const final { return m_channels; }
+-    uint32_t sampleWordSize() const final;
+-
+-    bool operator==(const LibavAudioStreamDescription& other) const
+-    {
+-        return m_sampleFormat == other.m_sampleFormat && m_sampleRate == other.m_sampleRate && m_channels == other.m_channels;
+-    }
+-
+-private:
+-    int m_sampleFormat;
+-    double m_sampleRate;
+-    uint32_t m_channels;
+-    mutable PlatformDescription m_platformDescription;
+-};
+-
+-} // namespace WebCore
+-
+-SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::LibavAudioData)
+-static bool isType(const WebCore::PlatformAudioData& data) { return data.kind() == WebCore::PlatformAudioData::Kind::LibavAudioData; }
+-SPECIALIZE_TYPE_TRAITS_END()
+-
+-#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/LibWebRTCProviderGStreamer.cpp b/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/LibWebRTCProviderGStreamer.cpp
+index 9f7be8c63..c5311ef04 100644
+--- a/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/LibWebRTCProviderGStreamer.cpp
++++ b/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/LibWebRTCProviderGStreamer.cpp
+@@ -26,7 +26,7 @@
+ #include "config.h"
+ #include "LibWebRTCProviderGStreamer.h"
+ 
+-#if USE(LIBWEBRTC) && USE(GSTREAMER)
++#if USE(LIBWEBRTC) && USE(GSTREAMER) && !USE(LIBAV_WEBRTC) // libav replacement: ../libav/
+ 
+ namespace WebCore {
+ 
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeIncomingAudioSourceLibWebRTC.cpp b/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeIncomingAudioSourceLibWebRTC.cpp
+index fd354edc0..3db02a83e 100644
+--- a/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeIncomingAudioSourceLibWebRTC.cpp
++++ b/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeIncomingAudioSourceLibWebRTC.cpp
+@@ -27,7 +27,7 @@
+ 
+ #include "config.h"
+ 
+-#if USE(LIBWEBRTC) && USE(GSTREAMER)
++#if USE(LIBWEBRTC) && USE(GSTREAMER) && !USE(LIBAV_WEBRTC) // libav replacement: ../libav/
+ #include "RealtimeIncomingAudioSourceLibWebRTC.h"
+ 
+ #include "GStreamerAudioData.h"
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeIncomingVideoSourceLibWebRTC.cpp b/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeIncomingVideoSourceLibWebRTC.cpp
+index be6a6ea4a..caedceaa9 100644
+--- a/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeIncomingVideoSourceLibWebRTC.cpp
++++ b/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeIncomingVideoSourceLibWebRTC.cpp
+@@ -28,7 +28,7 @@
+ 
+ #include "config.h"
+ 
+-#if USE(LIBWEBRTC) && USE(GSTREAMER)
++#if USE(LIBWEBRTC) && USE(GSTREAMER) && !USE(LIBAV_WEBRTC) // libav replacement: ../libav/
+ #include "RealtimeIncomingVideoSourceLibWebRTC.h"
+ 
+ #include "GStreamerVideoFrameLibWebRTC.h"
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeOutgoingAudioSourceLibWebRTC.cpp b/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeOutgoingAudioSourceLibWebRTC.cpp
+index 15e8cdd36..c2a54a0df 100644
+--- a/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeOutgoingAudioSourceLibWebRTC.cpp
++++ b/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeOutgoingAudioSourceLibWebRTC.cpp
+@@ -19,7 +19,7 @@
+ 
+ #include "config.h"
+ 
+-#if USE(LIBWEBRTC) && USE(GSTREAMER)
++#if USE(LIBWEBRTC) && USE(GSTREAMER) && !USE(LIBAV_WEBRTC) // libav replacement: ../libav/
+ #include "RealtimeOutgoingAudioSourceLibWebRTC.h"
+ 
+ #include "GStreamerAudioData.h"
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeOutgoingVideoSourceLibWebRTC.cpp b/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeOutgoingVideoSourceLibWebRTC.cpp
+index 369906116..a329692a8 100644
+--- a/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeOutgoingVideoSourceLibWebRTC.cpp
++++ b/Source/WebCore/platform/mediastream/libwebrtc/gstreamer/RealtimeOutgoingVideoSourceLibWebRTC.cpp
+@@ -27,7 +27,7 @@
+ 
+ #include "config.h"
+ 
+-#if USE(LIBWEBRTC) && USE(GSTREAMER)
++#if USE(LIBWEBRTC) && USE(GSTREAMER) && !USE(LIBAV_WEBRTC) // libav replacement: ../libav/
+ #include "RealtimeOutgoingVideoSourceLibWebRTC.h"
+ 
+ #include "GStreamerVideoFrameLibWebRTC.h"
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/libav/AudioMediaStreamTrackRendererLibav.cpp b/Source/WebCore/platform/mediastream/libwebrtc/libav/AudioMediaStreamTrackRendererLibav.cpp
+new file mode 100644
+index 000000000..02aede726
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libwebrtc/libav/AudioMediaStreamTrackRendererLibav.cpp
+@@ -0,0 +1,203 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "AudioMediaStreamTrackRendererLibav.h"
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_WEBRTC)
++
++#include "Logging.h"
++#include <wtf/CompletionHandler.h>
++
++extern "C" {
++#include <libavutil/audio_fifo.h>
++#include <libavutil/channel_layout.h>
++#include <libswresample/swresample.h>
++}
++
++namespace WebCore {
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++// Queued audio beyond this is dropped (oldest first) to keep the latency bounded.
++static constexpr int maximumQueuedFrames = 48000 / 5;
++
++Ref<AudioMediaStreamTrackRendererLibav> AudioMediaStreamTrackRendererLibav::create(Init&& init)
++{
++    return adoptRef(*new AudioMediaStreamTrackRendererLibav(WTF::move(init)));
++}
++
++AudioMediaStreamTrackRendererLibav::AudioMediaStreamTrackRendererLibav(Init&& init)
++    : AudioMediaStreamTrackRenderer(WTF::move(init))
++#if RELEASE_LOG_DISABLED
++    , m_logger(Logger::create(this))
++#endif
++{
++}
++
++#if RELEASE_LOG_DISABLED
++WTFLogChannel& AudioMediaStreamTrackRendererLibav::logChannel() const
++{
++    static WTFLogChannel channel = { WTFLogChannelState::Off, "Media", WTFLogLevel::Error };
++    return channel;
++}
++#endif
++
++AudioMediaStreamTrackRendererLibav::~AudioMediaStreamTrackRendererLibav()
++{
++    stop();
++    m_output = nullptr;
++    Locker locker { m_lock };
++    resetConverter();
++}
++
++void AudioMediaStreamTrackRendererLibav::start(CompletionHandler<void()>&& callback)
++{
++    if (!m_output)
++        m_output = AudioOutputLibav::create(*this, outputSampleRate, outputChannels);
++    if (m_output)
++        m_output->start();
++    else
++        RELEASE_LOG_ERROR(Media, "AudioMediaStreamTrackRendererLibav: no audio output");
++    callback();
++}
++
++void AudioMediaStreamTrackRendererLibav::stop()
++{
++    if (m_output)
++        m_output->stop();
++}
++
++void AudioMediaStreamTrackRendererLibav::clear()
++{
++    stop();
++    Locker locker { m_lock };
++    if (m_fifo)
++        av_audio_fifo_reset(m_fifo);
++}
++
++void AudioMediaStreamTrackRendererLibav::setVolume(float volume)
++{
++    AudioMediaStreamTrackRenderer::setVolume(volume);
++    m_volume = volume;
++}
++
++void AudioMediaStreamTrackRendererLibav::resetConverter()
++{
++    swr_free(&m_converter);
++    m_inputDescription = std::nullopt;
++}
++
++bool AudioMediaStreamTrackRendererLibav::ensureConverter(const AVFrame& frame)
++{
++    LibavAudioStreamDescription description(frame);
++    if (m_converter && m_inputDescription && *m_inputDescription == description)
++        return true;
++
++    resetConverter();
++
++    AVChannelLayout inputLayout;
++    if (frame.ch_layout.order != AV_CHANNEL_ORDER_UNSPEC && frame.ch_layout.nb_channels > 0)
++        av_channel_layout_copy(&inputLayout, &frame.ch_layout);
++    else
++        av_channel_layout_default(&inputLayout, std::max(1, frame.ch_layout.nb_channels));
++    AVChannelLayout outputLayout;
++    av_channel_layout_default(&outputLayout, outputChannels);
++
++    int result = swr_alloc_set_opts2(&m_converter, &outputLayout, AV_SAMPLE_FMT_FLT, outputSampleRate,
++        &inputLayout, static_cast<AVSampleFormat>(frame.format), frame.sample_rate, 0, nullptr);
++    av_channel_layout_uninit(&inputLayout);
++    av_channel_layout_uninit(&outputLayout);
++    if (result < 0 || swr_init(m_converter) < 0) {
++        swr_free(&m_converter);
++        return false;
++    }
++
++    if (!m_fifo)
++        m_fifo = av_audio_fifo_alloc(AV_SAMPLE_FMT_FLT, outputChannels, maximumQueuedFrames);
++    if (!m_fifo) {
++        swr_free(&m_converter);
++        return false;
++    }
++    m_inputDescription = description;
++    return true;
++}
++
++void AudioMediaStreamTrackRendererLibav::pushSamples(const MediaTime&, const PlatformAudioData& audioData, const AudioStreamDescription&, size_t)
++{
++    auto* libavData = dynamicDowncast<LibavAudioData>(audioData);
++    if (!libavData || !libavData->frame() || !libavData->frame()->nb_samples)
++        return;
++
++    DisableMallocRestrictionsForCurrentThreadScope disableMallocRestrictions;
++    const AVFrame& frame = *libavData->frame();
++
++    Locker locker { m_lock };
++    if (!ensureConverter(frame))
++        return;
++
++    int capacity = swr_get_out_samples(m_converter, frame.nb_samples);
++    if (capacity <= 0)
++        return;
++    m_convertedBuffer.resize(static_cast<size_t>(capacity) * outputChannels);
++    uint8_t* output[1] = { reinterpret_cast<uint8_t*>(m_convertedBuffer.mutableSpan().data()) };
++    int converted = swr_convert(m_converter, output, capacity, const_cast<const uint8_t**>(frame.extended_data), frame.nb_samples);
++    if (converted <= 0)
++        return;
++
++    int overflow = av_audio_fifo_size(m_fifo) + converted - maximumQueuedFrames;
++    if (overflow > 0)
++        av_audio_fifo_drain(m_fifo, std::min(overflow, av_audio_fifo_size(m_fifo)));
++    void* fifoInput[1] = { output[0] };
++    av_audio_fifo_write(m_fifo, fifoInput, converted);
++}
++
++size_t AudioMediaStreamTrackRendererLibav::render(float* interleaved, size_t frames)
++{
++    size_t samples = frames * outputChannels;
++    size_t readFrames = 0;
++    // Never wait on the real-time thread: silence when the producer holds the lock.
++    if (m_lock.tryLock()) {
++        Locker locker { AdoptLock, m_lock };
++        if (m_fifo) {
++            void* destination[1] = { interleaved };
++            int result = av_audio_fifo_read(m_fifo, destination, static_cast<int>(frames));
++            readFrames = result > 0 ? result : 0;
++        }
++    }
++
++    float volume = m_volume;
++    for (size_t i = 0; i < readFrames * outputChannels; ++i)
++        interleaved[i] *= volume;
++    for (size_t i = readFrames * outputChannels; i < samples; ++i)
++        interleaved[i] = 0;
++    return frames;
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_WEBRTC)
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/libav/AudioMediaStreamTrackRendererLibav.h b/Source/WebCore/platform/mediastream/libwebrtc/libav/AudioMediaStreamTrackRendererLibav.h
+new file mode 100644
+index 000000000..e0ff3e2f8
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libwebrtc/libav/AudioMediaStreamTrackRendererLibav.h
+@@ -0,0 +1,97 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_WEBRTC)
++
++#include "AudioMediaStreamTrackRenderer.h"
++#include "AudioOutputLibav.h"
++#include "LibavAudioData.h"
++#include <wtf/Lock.h>
++#include <wtf/Logger.h>
++#include <wtf/Vector.h>
++
++struct AVAudioFifo;
++struct SwrContext;
++
++namespace WebCore {
++
++// Plays a MediaStream audio track (a remote WebRTC track, or any source that
++// produces LibavAudioData) through AudioOutputLibav, the OS-neutral pull-model
++// output (OSS, ALSA, a test sink or a plugin sink). The samples pushed by the
++// track are converted with libswresample to float stereo at the output rate
++// and queued; the output's real-time thread pulls them.
++//
++// Cocoa mixes every track into one output unit (AudioMediaStreamTrackRendererUnit);
++// this proof of concept opens one AudioOutputLibav per rendered track.
++class AudioMediaStreamTrackRendererLibav final : public AudioMediaStreamTrackRenderer, private AudioOutputLibav::Client {
++public:
++    static Ref<AudioMediaStreamTrackRendererLibav> create(Init&&);
++    ~AudioMediaStreamTrackRendererLibav();
++
++private:
++    explicit AudioMediaStreamTrackRendererLibav(Init&&);
++
++    // AudioMediaStreamTrackRenderer
++    void start(CompletionHandler<void()>&&) final;
++    void stop() final;
++    void clear() final;
++    void pushSamples(const MediaTime&, const PlatformAudioData&, const AudioStreamDescription&, size_t) final;
++    void setVolume(float) final;
++
++    // AudioOutputLibav::Client, on the output's real-time thread.
++    size_t render(float* interleaved, size_t frames) final;
++
++#if RELEASE_LOG_DISABLED
++    // AudioMediaStreamTrackRenderer only implements LoggerHelper with release logging on.
++    const Logger& logger() const final { return m_logger.get(); }
++    ASCIILiteral logClassName() const final { return "AudioMediaStreamTrackRendererLibav"_s; }
++    WTFLogChannel& logChannel() const final;
++    uint64_t logIdentifier() const final { return 0; }
++#endif
++
++    bool ensureConverter(const AVFrame&) WTF_REQUIRES_LOCK(m_lock);
++    void resetConverter() WTF_REQUIRES_LOCK(m_lock);
++
++    static constexpr unsigned outputSampleRate = 48000;
++    static constexpr unsigned outputChannels = 2;
++
++    std::unique_ptr<AudioOutputLibav> m_output;
++    std::atomic<float> m_volume { 1 };
++
++    Lock m_lock;
++    SwrContext* m_converter WTF_GUARDED_BY_LOCK(m_lock) { nullptr };
++    AVAudioFifo* m_fifo WTF_GUARDED_BY_LOCK(m_lock) { nullptr };
++    std::optional<LibavAudioStreamDescription> m_inputDescription WTF_GUARDED_BY_LOCK(m_lock);
++    Vector<float> m_convertedBuffer WTF_GUARDED_BY_LOCK(m_lock);
++#if RELEASE_LOG_DISABLED
++    const Ref<const Logger> m_logger;
++#endif
++};
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_WEBRTC)
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/libav/LibWebRTCProviderLibav.cpp b/Source/WebCore/platform/mediastream/libwebrtc/libav/LibWebRTCProviderLibav.cpp
+new file mode 100644
+index 000000000..ac6a82bfd
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libwebrtc/libav/LibWebRTCProviderLibav.cpp
+@@ -0,0 +1,65 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibWebRTCProviderLibav.h"
++
++#if USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
++
++#include "LibavVideoDecoderFactory.h"
++#include "webrtc/api/video_codecs/builtin_video_encoder_factory.h"
++
++namespace WebCore {
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++UniqueRef<WebRTCProvider> WebRTCProvider::create()
++{
++    return makeUniqueRef<LibWebRTCProviderLibav>();
++}
++
++bool WebRTCProvider::webRTCAvailable()
++{
++    return true;
++}
++
++std::unique_ptr<webrtc::VideoDecoderFactory> LibWebRTCProviderLibav::createDecoderFactory()
++{
++    return makeUnique<LibavVideoDecoderFactory>(isSupportingVP9Profile0(), isSupportingVP9Profile2());
++}
++
++std::unique_ptr<webrtc::VideoEncoderFactory> LibWebRTCProviderLibav::createEncoderFactory()
++{
++    // libwebrtc's built-in encoders: VP8 and VP9 on its bundled libvpx (AV1
++    // when built with libaom), behind its simulcast adapter. The runtime's
++    // FFmpeg has no H.264 encoder (no libx264/openh264), so none is offered.
++    return webrtc::CreateBuiltinVideoEncoderFactory();
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++} // namespace WebCore
++
++#endif // USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/libav/LibWebRTCProviderLibav.h b/Source/WebCore/platform/mediastream/libwebrtc/libav/LibWebRTCProviderLibav.h
+new file mode 100644
+index 000000000..f9c303111
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libwebrtc/libav/LibWebRTCProviderLibav.h
+@@ -0,0 +1,47 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
++
++#include <WebCore/LibWebRTCProvider.h>
++
++namespace WebCore {
++
++// WebRTC on libwebrtc with libav media glue: libwebrtc's own software video
++// codecs (VP8, VP9, AV1 when built), H.264 decoding through libavcodec, and
++// libav frames in and out (LibavWebRTCVideoFrame.h). No GStreamer.
++class WEBCORE_EXPORT LibWebRTCProviderLibav : public LibWebRTCProvider {
++public:
++    LibWebRTCProviderLibav() = default;
++
++    std::unique_ptr<webrtc::VideoEncoderFactory> createEncoderFactory() override;
++    std::unique_ptr<webrtc::VideoDecoderFactory> createDecoderFactory() override;
++};
++
++} // namespace WebCore
++
++#endif // USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/libav/LibavVideoDecoderFactory.cpp b/Source/WebCore/platform/mediastream/libwebrtc/libav/LibavVideoDecoderFactory.cpp
+new file mode 100644
+index 000000000..abf0b2c49
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libwebrtc/libav/LibavVideoDecoderFactory.cpp
+@@ -0,0 +1,307 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavVideoDecoderFactory.h"
++
++#if USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
++
++#include "LibWebRTCDav1dDecoder.h"
++#include "LibavDecoder.h"
++#include "LibavWebRTCVideoFrame.h"
++#include "Logging.h"
++#include "webrtc/api/video/color_space.h"
++#include "webrtc/api/video/encoded_image.h"
++#include "webrtc/api/video/video_frame.h"
++#include "webrtc/api/video_codecs/builtin_video_decoder_factory.h"
++#include "webrtc/api/video_codecs/h264_profile_level_id.h"
++#include "webrtc/api/video_codecs/video_decoder.h"
++#include "webrtc/media/base/media_constants.h"
++#include "webrtc/modules/video_coding/codecs/h264/include/h264.h"
++#include "webrtc/modules/video_coding/include/video_codec_interface.h"
++#include "webrtc/modules/video_coding/include/video_error_codes.h"
++#include <wtf/Deque.h>
++#include <wtf/Lock.h>
++#include <wtf/TZoneMallocInlines.h>
++
++extern "C" {
++#include <libavcodec/avcodec.h>
++#include <libavcodec/codec_id.h>
++}
++
++namespace WebCore {
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++WTF_MAKE_TZONE_ALLOCATED_IMPL(LibavVideoDecoderFactory);
++
++// H.264 on libavcodec through the shared LibavDecoder, in its low-delay mode
++// (slice threads only). Frames come out on the decoder's thread, which
++// libwebrtc's DecodedImageCallback allows (hardware decoders do the same).
++class LibavH264VideoDecoder final : public webrtc::VideoDecoder {
++    WTF_MAKE_TZONE_ALLOCATED_INLINE(LibavH264VideoDecoder);
++public:
++    LibavH264VideoDecoder() = default;
++    ~LibavH264VideoDecoder() final
++    {
++        Release();
++    }
++
++private:
++    struct PendingFrame {
++        uint32_t rtpTimestamp { 0 };
++        int64_t ntpTimeMs { 0 };
++        webrtc::VideoRotation rotation { webrtc::kVideoRotation_0 };
++        std::optional<webrtc::ColorSpace> colorSpace;
++    };
++
++    bool Configure(const webrtc::VideoDecoder::Settings& settings) final
++    {
++        if (settings.codec_type() != webrtc::kVideoCodecH264)
++            return false;
++
++        Release();
++
++        AVCodecParameters* parameters = avcodec_parameters_alloc();
++        if (!parameters)
++            return false;
++        parameters->codec_type = AVMEDIA_TYPE_VIDEO;
++        parameters->codec_id = AV_CODEC_ID_H264;
++
++        LibavDecoder::Options options;
++        // Packets carry their RTP timestamp (90 kHz) as pts, frames give it back.
++        options.timeBase = { 1, 90000 };
++        options.lowDelay = true;
++        options.threadCount = std::max(1, std::min(settings.number_of_cores(), 4));
++
++        m_decoder = LibavDecoder::create(*parameters, options, [this](AVFrame& frame) {
++            deliverFrame(frame);
++        });
++        avcodec_parameters_free(&parameters);
++        if (!m_decoder) {
++            RELEASE_LOG_ERROR(WebRTC, "LibavH264VideoDecoder: libavcodec has no H.264 decoder");
++            return false;
++        }
++        m_decoder->setErrorCallback([this](int error) {
++            UNUSED_PARAM(error);
++            RELEASE_LOG_ERROR(WebRTC, "LibavH264VideoDecoder: decoding error %d, asking for a key frame", error);
++            m_needsKeyFrame = true;
++        });
++        m_needsKeyFrame = true;
++        return true;
++    }
++
++    int32_t Decode(const webrtc::EncodedImage& image, int64_t /* renderTimeMs */) final
++    {
++        if (!m_decoder)
++            return WEBRTC_VIDEO_CODEC_UNINITIALIZED;
++
++        if (m_needsKeyFrame) {
++            if (image.FrameType() != webrtc::VideoFrameType::kVideoFrameKey)
++                return WEBRTC_VIDEO_CODEC_OK_REQUEST_KEYFRAME;
++            m_needsKeyFrame = false;
++        }
++
++        if (!image.data() || !image.size())
++            return WEBRTC_VIDEO_CODEC_ERROR;
++
++        // libavcodec needs AV_INPUT_BUFFER_PADDING_SIZE zeroed bytes after the
++        // data, which av_new_packet() gives; libwebrtc's buffers don't have it.
++        AVPacket* packet = av_packet_alloc();
++        if (!packet || av_new_packet(packet, image.size()) < 0) {
++            av_packet_free(&packet);
++            return WEBRTC_VIDEO_CODEC_MEMORY;
++        }
++        memcpy(packet->data, image.data(), image.size());
++        packet->pts = image.RtpTimestamp();
++        packet->dts = AV_NOPTS_VALUE;
++        if (image.FrameType() == webrtc::VideoFrameType::kVideoFrameKey)
++            packet->flags |= AV_PKT_FLAG_KEY;
++
++        {
++            Locker locker { m_pendingLock };
++            m_pendingFrames.append({ image.RtpTimestamp(), image.NtpTimeMs(), image.rotation_,
++                image.ColorSpace() ? std::make_optional(*image.ColorSpace()) : std::nullopt });
++            // A decoder that drops frames must not make this grow forever.
++            while (m_pendingFrames.size() > 64)
++                m_pendingFrames.removeFirst();
++        }
++
++        m_decoder->send(packet);
++        av_packet_free(&packet);
++        return WEBRTC_VIDEO_CODEC_OK;
++    }
++
++    void deliverFrame(AVFrame& frame)
++    {
++        auto buffer = webRTCVideoFrameBufferFromAVFrame(frame);
++        if (!buffer)
++            return;
++
++        uint32_t rtpTimestamp = static_cast<uint32_t>(frame.pts == AV_NOPTS_VALUE ? 0 : frame.pts);
++        PendingFrame pending { rtpTimestamp, 0, webrtc::kVideoRotation_0, std::nullopt };
++        {
++            Locker locker { m_pendingLock };
++            while (!m_pendingFrames.isEmpty()) {
++                auto entry = m_pendingFrames.takeFirst();
++                if (entry.rtpTimestamp == rtpTimestamp) {
++                    pending = WTF::move(entry);
++                    break;
++                }
++            }
++        }
++
++        auto videoFrame = webrtc::VideoFrame::Builder()
++            .set_video_frame_buffer(buffer)
++            .set_rtp_timestamp(rtpTimestamp)
++            .set_ntp_time_ms(pending.ntpTimeMs)
++            .set_rotation(pending.rotation)
++            .set_color_space(pending.colorSpace)
++            .build();
++
++        Locker locker { m_callbackLock };
++        if (m_callback)
++            m_callback->Decoded(videoFrame);
++    }
++
++    int32_t RegisterDecodeCompleteCallback(webrtc::DecodedImageCallback* callback) final
++    {
++        Locker locker { m_callbackLock };
++        m_callback = callback;
++        return WEBRTC_VIDEO_CODEC_OK;
++    }
++
++    int32_t Release() final
++    {
++        if (RefPtr decoder = std::exchange(m_decoder, nullptr))
++            decoder->shutdown();
++        Locker locker { m_pendingLock };
++        m_pendingFrames.clear();
++        return WEBRTC_VIDEO_CODEC_OK;
++    }
++
++    DecoderInfo GetDecoderInfo() const final
++    {
++        DecoderInfo info;
++        info.implementation_name = "libavcodec";
++        info.is_hardware_accelerated = false;
++        return info;
++    }
++
++    const char* ImplementationName() const final { return "libavcodec"; }
++
++    RefPtr<LibavDecoder> m_decoder;
++    std::atomic<bool> m_needsKeyFrame { true };
++    Lock m_pendingLock;
++    Deque<PendingFrame> m_pendingFrames WTF_GUARDED_BY_LOCK(m_pendingLock);
++    Lock m_callbackLock;
++    webrtc::DecodedImageCallback* m_callback WTF_GUARDED_BY_LOCK(m_callbackLock) { nullptr };
++};
++
++// The H.264 profiles libavcodec decodes and that are supersets of Constrained
++// Baseline, in both packetization modes.
++static std::vector<webrtc::SdpVideoFormat> supportedH264DecoderFormats()
++{
++    std::vector<webrtc::SdpVideoFormat> formats;
++    for (auto profile : { webrtc::H264Profile::kProfileConstrainedBaseline, webrtc::H264Profile::kProfileBaseline, webrtc::H264Profile::kProfileMain, webrtc::H264Profile::kProfileConstrainedHigh, webrtc::H264Profile::kProfileHigh }) {
++        for (auto* packetizationMode : { "1", "0" })
++            formats.push_back(webrtc::CreateH264Format(profile, webrtc::H264Level::kLevel5_2, packetizationMode));
++    }
++    return formats;
++}
++
++static bool isVP9WithProfile(const webrtc::SdpVideoFormat& format, const char* profile)
++{
++    if (!equalLettersIgnoringASCIICase(StringView::fromLatin1(format.name.c_str()), "vp9"_s))
++        return false;
++    auto iterator = format.parameters.find("profile-id");
++    std::string profileID = iterator == format.parameters.end() ? "0" : iterator->second;
++    return profileID == profile;
++}
++
++LibavVideoDecoderFactory::LibavVideoDecoderFactory(bool isSupportingVP9Profile0, bool isSupportingVP9Profile2)
++    : m_internalFactory(webrtc::CreateBuiltinVideoDecoderFactory())
++    , m_isSupportingVP9Profile0(isSupportingVP9Profile0)
++    , m_isSupportingVP9Profile2(isSupportingVP9Profile2)
++    , m_canDecodeH264(LibavDecoder::canDecode(AV_CODEC_ID_H264))
++{
++}
++
++LibavVideoDecoderFactory::~LibavVideoDecoderFactory() = default;
++
++std::vector<webrtc::SdpVideoFormat> LibavVideoDecoderFactory::GetSupportedFormats() const
++{
++    std::vector<webrtc::SdpVideoFormat> formats;
++    for (auto& format : m_internalFactory->GetSupportedFormats()) {
++        if (!m_isSupportingVP9Profile0 && isVP9WithProfile(format, "0"))
++            continue;
++        if (!m_isSupportingVP9Profile2 && isVP9WithProfile(format, "2"))
++            continue;
++        // libwebrtc has no H.264 here; ours comes below.
++        if (equalLettersIgnoringASCIICase(StringView::fromLatin1(format.name.c_str()), "h264"_s))
++            continue;
++        formats.push_back(format);
++    }
++
++    if (m_canDecodeH264) {
++        auto h264Formats = supportedH264DecoderFormats();
++        formats.insert(formats.end(), h264Formats.begin(), h264Formats.end());
++    }
++
++#if ENABLE(AV1)
++    // WebCore's dav1d decoder for libwebrtc, as on Cocoa (libwebrtc's own AV1
++    // code is only built there).
++    bool hasAV1 = std::ranges::any_of(formats, [](auto& format) {
++        return equalLettersIgnoringASCIICase(StringView::fromLatin1(format.name.c_str()), "av1"_s);
++    });
++    if (!hasAV1)
++        formats.push_back(webrtc::SdpVideoFormat::AV1Profile0());
++#endif
++    return formats;
++}
++
++std::unique_ptr<webrtc::VideoDecoder> LibavVideoDecoderFactory::Create(const webrtc::Environment& environment, const webrtc::SdpVideoFormat& format)
++{
++    // Format names are compared ignoring case, see webrtc/video-lowercase-media-subtype.html.
++    if (equalLettersIgnoringASCIICase(StringView::fromLatin1(format.name.c_str()), "h264"_s)) {
++        if (!m_canDecodeH264)
++            return nullptr;
++        return std::make_unique<LibavH264VideoDecoder>();
++    }
++#if ENABLE(AV1)
++    if (equalLettersIgnoringASCIICase(StringView::fromLatin1(format.name.c_str()), "av1"_s)) {
++        if (auto decoder = m_internalFactory->Create(environment, format))
++            return decoder;
++        return createLibWebRTCDav1dDecoder().moveToUniquePtr();
++    }
++#endif
++    return m_internalFactory->Create(environment, format);
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++} // namespace WebCore
++
++#endif // USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/libav/LibavVideoDecoderFactory.h b/Source/WebCore/platform/mediastream/libwebrtc/libav/LibavVideoDecoderFactory.h
+new file mode 100644
+index 000000000..b73b67395
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libwebrtc/libav/LibavVideoDecoderFactory.h
+@@ -0,0 +1,57 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
++
++#include "LibWebRTCMacros.h"
++#include "webrtc/api/video_codecs/video_decoder_factory.h"
++#include <wtf/TZoneMalloc.h>
++
++namespace WebCore {
++
++// libwebrtc's own software decoders (VP8 and VP9 on its bundled libvpx, AV1
++// when libwebrtc is built with it) plus H.264 through libavcodec, which
++// libwebrtc is built without on this port. No GStreamer.
++class LibavVideoDecoderFactory final : public webrtc::VideoDecoderFactory {
++    WTF_MAKE_TZONE_ALLOCATED(LibavVideoDecoderFactory);
++public:
++    LibavVideoDecoderFactory(bool isSupportingVP9Profile0, bool isSupportingVP9Profile2);
++    ~LibavVideoDecoderFactory();
++
++private:
++    std::vector<webrtc::SdpVideoFormat> GetSupportedFormats() const final;
++    std::unique_ptr<webrtc::VideoDecoder> Create(const webrtc::Environment&, const webrtc::SdpVideoFormat&) final;
++
++    const std::unique_ptr<webrtc::VideoDecoderFactory> m_internalFactory;
++    const bool m_isSupportingVP9Profile0;
++    const bool m_isSupportingVP9Profile2;
++    const bool m_canDecodeH264;
++};
++
++} // namespace WebCore
++
++#endif // USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/libav/LibavWebRTCVideoFrame.cpp b/Source/WebCore/platform/mediastream/libwebrtc/libav/LibavWebRTCVideoFrame.cpp
+new file mode 100644
+index 000000000..be1f91180
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libwebrtc/libav/LibavWebRTCVideoFrame.cpp
+@@ -0,0 +1,301 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavWebRTCVideoFrame.h"
++
++#if USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
++
++#include "LibWebRTCVideoFrameUtilities.h"
++#include "Logging.h"
++#include "VideoFrameLibav.h"
++#include "webrtc/api/make_ref_counted.h"
++#include "webrtc/api/video/color_space.h"
++#include "webrtc/api/video/i420_buffer.h"
++#include <wtf/Vector.h>
++
++extern "C" {
++#include <libavutil/buffer.h>
++#include <libavutil/frame.h>
++#include <libavutil/pixdesc.h>
++#include <libswscale/swscale.h>
++}
++
++namespace WebCore {
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++// An 8-bit 4:2:0 planar AVFrame seen as a libwebrtc I420 buffer, without a copy.
++class LibavI420Buffer : public webrtc::I420BufferInterface {
++public:
++    explicit LibavI420Buffer(AVFrame* adoptedFrame)
++        : m_frame(adoptedFrame)
++    {
++    }
++
++    ~LibavI420Buffer() override
++    {
++        av_frame_free(&m_frame);
++    }
++
++    int width() const final { return m_frame->width; }
++    int height() const final { return m_frame->height; }
++    const uint8_t* DataY() const final { return m_frame->data[0]; }
++    const uint8_t* DataU() const final { return m_frame->data[1]; }
++    const uint8_t* DataV() const final { return m_frame->data[2]; }
++    int StrideY() const final { return m_frame->linesize[0]; }
++    int StrideU() const final { return m_frame->linesize[1]; }
++    int StrideV() const final { return m_frame->linesize[2]; }
++
++private:
++    AVFrame* m_frame { nullptr };
++};
++
++static bool isI420(int format)
++{
++    return format == AV_PIX_FMT_YUV420P || format == AV_PIX_FMT_YUVJ420P;
++}
++
++static bool isRGB(int format)
++{
++    auto* descriptor = av_pix_fmt_desc_get(static_cast<AVPixelFormat>(format));
++    return descriptor && (descriptor->flags & AV_PIX_FMT_FLAG_RGB);
++}
++
++static bool isFullRange(const AVFrame& frame)
++{
++    return frame.color_range == AVCOL_RANGE_JPEG || frame.format == AV_PIX_FMT_YUVJ420P
++        || frame.format == AV_PIX_FMT_YUVJ422P || frame.format == AV_PIX_FMT_YUVJ444P;
++}
++
++static AVPixelFormat unJPEGFormat(int format)
++{
++    // libswscale warns about the deprecated YUVJ formats; the range is given separately.
++    switch (format) {
++    case AV_PIX_FMT_YUVJ420P: return AV_PIX_FMT_YUV420P;
++    case AV_PIX_FMT_YUVJ422P: return AV_PIX_FMT_YUV422P;
++    case AV_PIX_FMT_YUVJ444P: return AV_PIX_FMT_YUV444P;
++    case AV_PIX_FMT_YUVJ440P: return AV_PIX_FMT_YUV440P;
++    default: return static_cast<AVPixelFormat>(format);
++    }
++}
++
++static int swscaleColorSpace(int colorspace)
++{
++    switch (colorspace) {
++    case AVCOL_SPC_BT709: return SWS_CS_ITU709;
++    case AVCOL_SPC_FCC: return SWS_CS_FCC;
++    case AVCOL_SPC_SMPTE240M: return SWS_CS_SMPTE240M;
++    case AVCOL_SPC_BT2020_NCL:
++    case AVCOL_SPC_BT2020_CL: return SWS_CS_BT2020;
++    default: return SWS_CS_ITU601;
++    }
++}
++
++// Converts (and scales) `source` into `destination` with libswscale. For a YUV
++// source the matrix and range are kept (only the layout and size change); an
++// RGB source becomes BT.709 limited range.
++static bool convertWithSwscale(const AVFrame& source, webrtc::I420Buffer& destination)
++{
++    auto sourceFormat = unJPEGFormat(source.format);
++    SwsContext* context = sws_getContext(source.width, source.height, sourceFormat,
++        destination.width(), destination.height(), AV_PIX_FMT_YUV420P, SWS_BILINEAR, nullptr, nullptr, nullptr);
++    if (!context) {
++        RELEASE_LOG_ERROR(WebRTC, "LibavWebRTCVideoFrame: no libswscale conversion from %s %dx%d", av_get_pix_fmt_name(static_cast<AVPixelFormat>(source.format)), source.width, source.height);
++        return false;
++    }
++
++    bool sourceIsRGB = isRGB(source.format);
++    int sourceRange = sourceIsRGB ? 1 : isFullRange(source);
++    int destinationRange = sourceIsRGB ? 0 : sourceRange;
++    const int* sourceCoefficients = sws_getCoefficients(sourceIsRGB ? SWS_CS_ITU709 : swscaleColorSpace(source.colorspace));
++    const int* destinationCoefficients = sourceIsRGB ? sws_getCoefficients(SWS_CS_ITU709) : sourceCoefficients;
++    sws_setColorspaceDetails(context, sourceCoefficients, sourceRange, destinationCoefficients, destinationRange, 0, 1 << 16, 1 << 16);
++
++    uint8_t* destinationData[4] = { destination.MutableDataY(), destination.MutableDataU(), destination.MutableDataV(), nullptr };
++    int destinationStrides[4] = { destination.StrideY(), destination.StrideU(), destination.StrideV(), 0 };
++    int lines = sws_scale(context, source.data, source.linesize, 0, source.height, destinationData, destinationStrides);
++    sws_freeContext(context);
++    return lines > 0;
++}
++
++webrtc::scoped_refptr<webrtc::VideoFrameBuffer> webRTCVideoFrameBufferFromAVFrame(const AVFrame& frame)
++{
++    if (frame.width <= 0 || frame.height <= 0)
++        return nullptr;
++
++    if (isI420(frame.format) && frame.buf[0]) {
++        AVFrame* clone = av_frame_clone(&frame);
++        if (!clone)
++            return nullptr;
++        return webrtc::make_ref_counted<LibavI420Buffer>(clone);
++    }
++
++    auto buffer = webrtc::I420Buffer::Create(frame.width, frame.height);
++    if (!convertWithSwscale(frame, *buffer))
++        return nullptr;
++    return buffer;
++}
++
++static IntSize evenSize(IntSize size)
++{
++    return { std::max(2, size.width() & ~1), std::max(2, size.height() & ~1) };
++}
++
++static webrtc::scoped_refptr<webrtc::VideoFrameBuffer> bufferFromGenericVideoFrame(VideoFrame& videoFrame, IntSize targetSize)
++{
++    // Frames from other engines (GStreamer, canvas captures, ...) through the
++    // generic copy to I420 every VideoFrame offers.
++    auto size = videoFrame.presentationSize();
++    auto bufferSize = VideoFrame::planarBufferSize(size, VideoPixelFormat::I420);
++    auto layouts = VideoFrame::planarBufferLayout(size, VideoPixelFormat::I420);
++    if (!bufferSize || layouts.size() != 3)
++        return nullptr;
++
++    Vector<uint8_t> planes(*bufferSize);
++    if (!videoFrame.copyToPlanarBuffer(planes.mutableSpan(), VideoPixelFormat::I420, nullptr))
++        return nullptr;
++
++    auto* data = planes.span().data();
++    auto copy = webrtc::I420Buffer::Copy(size.width(), size.height(),
++        data + layouts[0].destinationOffset, layouts[0].destinationStride,
++        data + layouts[1].destinationOffset, layouts[1].destinationStride,
++        data + layouts[2].destinationOffset, layouts[2].destinationStride);
++    if (size == targetSize)
++        return copy;
++
++    auto scaled = webrtc::I420Buffer::Create(targetSize.width(), targetSize.height());
++    scaled->ScaleFrom(*copy);
++    return scaled;
++}
++
++webrtc::scoped_refptr<webrtc::VideoFrameBuffer> webRTCVideoFrameBufferFromVideoFrame(VideoFrame& videoFrame, IntSize targetSize, PlatformVideoColorSpace& colorSpace)
++{
++    if (videoFrame.presentationSize().isEmpty() || targetSize.isEmpty())
++        return nullptr;
++    targetSize = evenSize(targetSize);
++    colorSpace = videoFrame.colorSpace();
++
++    auto* libavFrame = dynamicDowncast<VideoFrameLibav>(videoFrame);
++    if (!libavFrame) {
++        auto buffer = bufferFromGenericVideoFrame(videoFrame, targetSize);
++        return buffer;
++    }
++
++    const AVFrame* frame = libavFrame->avFrame();
++    if (!frame || frame->width <= 0 || frame->height <= 0)
++        return nullptr;
++
++    if (isI420(frame->format) && frame->buf[0] && IntSize(frame->width, frame->height) == targetSize)
++        return webRTCVideoFrameBufferFromAVFrame(*frame);
++
++    if (isRGB(frame->format)) {
++        colorSpace = PlatformVideoColorSpace {
++            .primaries = PlatformVideoColorPrimaries::Bt709,
++            .transfer = PlatformVideoTransferCharacteristics::Bt709,
++            .matrix = PlatformVideoMatrixCoefficients::Bt709,
++            .fullRange = false
++        };
++    }
++
++    auto buffer = webrtc::I420Buffer::Create(targetSize.width(), targetSize.height());
++    if (!convertWithSwscale(*frame, *buffer))
++        return nullptr;
++    return buffer;
++}
++
++static void setColorSpace(AVFrame& frame, const webrtc::VideoFrame& webrtcFrame)
++{
++    // webrtc::ColorSpace uses the ITU-T H.273 code points, like FFmpeg's enums.
++    frame.color_range = AVCOL_RANGE_MPEG;
++    auto& colorSpace = webrtcFrame.color_space();
++    if (!colorSpace)
++        return;
++
++    frame.color_primaries = static_cast<AVColorPrimaries>(colorSpace->primaries());
++    frame.color_trc = static_cast<AVColorTransferCharacteristic>(colorSpace->transfer());
++    frame.colorspace = static_cast<AVColorSpace>(colorSpace->matrix());
++    switch (colorSpace->range()) {
++    case webrtc::ColorSpace::RangeID::kFull:
++        frame.color_range = AVCOL_RANGE_JPEG;
++        break;
++    case webrtc::ColorSpace::RangeID::kLimited:
++    case webrtc::ColorSpace::RangeID::kDerived:
++    case webrtc::ColorSpace::RangeID::kInvalid:
++        frame.color_range = AVCOL_RANGE_MPEG;
++        break;
++    }
++}
++
++RefPtr<VideoFrame> videoFrameFromWebRTCVideoFrame(const webrtc::VideoFrame& webrtcFrame, MediaTime presentationTime)
++{
++    auto buffer = webrtcFrame.video_frame_buffer();
++    if (!buffer)
++        return nullptr;
++
++    // I420 buffers return themselves; other kinds are converted by libwebrtc (libyuv).
++    webrtc::scoped_refptr<webrtc::I420BufferInterface> i420 = buffer->ToI420();
++    if (!i420)
++        return nullptr;
++
++    AVFrame* frame = av_frame_alloc();
++    if (!frame)
++        return nullptr;
++
++    frame->format = AV_PIX_FMT_YUV420P;
++    frame->width = i420->width();
++    frame->height = i420->height();
++    frame->data[0] = const_cast<uint8_t*>(i420->DataY());
++    frame->data[1] = const_cast<uint8_t*>(i420->DataU());
++    frame->data[2] = const_cast<uint8_t*>(i420->DataV());
++    frame->linesize[0] = i420->StrideY();
++    frame->linesize[1] = i420->StrideU();
++    frame->linesize[2] = i420->StrideV();
++    setColorSpace(*frame, webrtcFrame);
++
++    // The AVFrame keeps the libwebrtc buffer alive: one reference, released
++    // when the last AVBufferRef goes.
++    size_t size = static_cast<size_t>(i420->StrideY()) * i420->height();
++    auto* opaque = i420.release();
++    frame->buf[0] = av_buffer_create(frame->data[0], size, [](void* opaque, uint8_t*) {
++        static_cast<webrtc::I420BufferInterface*>(opaque)->Release();
++    }, opaque, AV_BUFFER_FLAG_READONLY);
++    if (!frame->buf[0]) {
++        opaque->Release();
++        av_frame_free(&frame);
++        return nullptr;
++    }
++
++    auto rotation = videoRotationFromLibWebRTCVideoFrame(webrtcFrame);
++    Ref<VideoFrame> videoFrame = VideoFrameLibav::create(frame, presentationTime, rotation);
++    av_frame_free(&frame);
++    return videoFrame;
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++} // namespace WebCore
++
++#endif // USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/libav/LibavWebRTCVideoFrame.h b/Source/WebCore/platform/mediastream/libwebrtc/libav/LibavWebRTCVideoFrame.h
+new file mode 100644
+index 000000000..6c93566ed
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libwebrtc/libav/LibavWebRTCVideoFrame.h
+@@ -0,0 +1,67 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
++
++#include "IntSize.h"
++#include "LibWebRTCMacros.h"
++#include "PlatformVideoColorSpace.h"
++#include "VideoFrame.h"
++#include "webrtc/api/scoped_refptr.h"
++#include "webrtc/api/video/video_frame.h"
++#include "webrtc/api/video/video_frame_buffer.h"
++#include <wtf/MediaTime.h>
++
++struct AVFrame;
++
++namespace WebCore {
++
++// Frame conversion between WebCore and libwebrtc for the libav WebRTC glue,
++// without GStreamer. libwebrtc's software codecs work on I420, so that is what
++// both directions use.
++
++// An AVFrame as a libwebrtc buffer. 8-bit 4:2:0 planar frames (yuv420p,
++// yuvj420p) are wrapped without a copy (the buffer keeps a reference on the
++// AVFrame); any other software format is converted with libswscale.
++// Returns null if the frame can't be converted.
++webrtc::scoped_refptr<webrtc::VideoFrameBuffer> webRTCVideoFrameBufferFromAVFrame(const AVFrame&);
++
++// A WebCore VideoFrame, of any kind, as an I420 libwebrtc buffer of
++// `targetSize` (even width and height): VideoFrameLibav through libswscale
++// (one pass: format conversion and scaling); any other VideoFrame through
++// VideoFrame::copyToPlanarBuffer(I420) and libyuv scaling. `colorSpace` is
++// set to the color space of the result (BT.709 limited range for RGB sources).
++webrtc::scoped_refptr<webrtc::VideoFrameBuffer> webRTCVideoFrameBufferFromVideoFrame(VideoFrame&, IntSize targetSize, PlatformVideoColorSpace& colorSpace);
++
++// A libwebrtc frame as a VideoFrameLibav. I420 buffers (what libwebrtc's
++// decoders output) are wrapped without a copy; other buffer types go
++// through ToI420(). The AVFrame carries the frame's color space.
++RefPtr<VideoFrame> videoFrameFromWebRTCVideoFrame(const webrtc::VideoFrame&, MediaTime presentationTime);
++
++} // namespace WebCore
++
++#endif // USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeIncomingAudioSourceLibav.cpp b/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeIncomingAudioSourceLibav.cpp
+new file mode 100644
+index 000000000..be7f348fa
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeIncomingAudioSourceLibav.cpp
+@@ -0,0 +1,108 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "RealtimeIncomingAudioSourceLibav.h"
++
++#if USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
++
++#include "LibWebRTCAudioFormat.h"
++#include "LibavAudioData.h"
++#include "Logging.h"
++#include <wtf/MonotonicTime.h>
++
++extern "C" {
++#include <libavutil/channel_layout.h>
++#include <libavutil/frame.h>
++}
++
++namespace WebCore {
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++Ref<RealtimeIncomingAudioSource> RealtimeIncomingAudioSource::create(Ref<webrtc::AudioTrackInterface>&& audioTrack, String&& audioTrackId)
++{
++    auto source = RealtimeIncomingAudioSourceLibav::create(WTF::move(audioTrack), WTF::move(audioTrackId));
++    source->start();
++    return source;
++}
++
++Ref<RealtimeIncomingAudioSourceLibav> RealtimeIncomingAudioSourceLibav::create(Ref<webrtc::AudioTrackInterface>&& audioTrack, String&& audioTrackId)
++{
++    return adoptRef(*new RealtimeIncomingAudioSourceLibav(WTF::move(audioTrack), WTF::move(audioTrackId)));
++}
++
++RealtimeIncomingAudioSourceLibav::RealtimeIncomingAudioSourceLibav(Ref<webrtc::AudioTrackInterface>&& audioTrack, String&& audioTrackId)
++    : RealtimeIncomingAudioSource(WTF::move(audioTrack), WTF::move(audioTrackId))
++{
++}
++
++RealtimeIncomingAudioSourceLibav::~RealtimeIncomingAudioSourceLibav()
++{
++    stop();
++}
++
++void RealtimeIncomingAudioSourceLibav::OnData(const void* audioData, int bitsPerSample, int sampleRate, size_t numberOfChannels, size_t numberOfFrames)
++{
++    // libwebrtc's render audio: interleaved signed 16-bit (LibWebRTCAudioFormat).
++    if (!audioData || bitsPerSample != static_cast<int>(LibWebRTCAudioFormat::sampleSize) || !sampleRate || !numberOfChannels || !numberOfFrames)
++        return;
++
++    // Called on LibWebRTCAudioModule's polling thread, which forbids fastMalloc.
++    DisableMallocRestrictionsForCurrentThreadScope disableMallocRestrictions;
++
++    AVFrame* frame = av_frame_alloc();
++    if (!frame)
++        return;
++    frame->format = AV_SAMPLE_FMT_S16;
++    frame->sample_rate = sampleRate;
++    frame->nb_samples = numberOfFrames;
++    av_channel_layout_default(&frame->ch_layout, numberOfChannels);
++    if (av_frame_get_buffer(frame, 0) < 0) {
++        av_frame_free(&frame);
++        return;
++    }
++    memcpy(frame->data[0], audioData, numberOfFrames * numberOfChannels * LibWebRTCAudioFormat::sampleByteSize);
++
++    if (m_baseTime == MediaTime::invalidTime() || sampleRate != m_sampleRate) {
++        m_baseTime = MediaTime::createWithSeconds(MonotonicTime::now().secondsSinceEpoch());
++        m_numberOfFrames = 0;
++        m_sampleRate = sampleRate;
++    }
++    MediaTime mediaTime = m_baseTime + MediaTime(m_numberOfFrames, sampleRate);
++    frame->pts = m_numberOfFrames;
++
++    LibavAudioData data(frame);
++    av_frame_free(&frame);
++    audioSamplesAvailable(mediaTime, data, LibavAudioStreamDescription(AV_SAMPLE_FMT_S16, sampleRate, numberOfChannels), numberOfFrames);
++
++    m_numberOfFrames += numberOfFrames;
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++} // namespace WebCore
++
++#endif // USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeIncomingAudioSourceLibav.h b/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeIncomingAudioSourceLibav.h
+new file mode 100644
+index 000000000..20cbea88f
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeIncomingAudioSourceLibav.h
+@@ -0,0 +1,55 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
++
++#include "RealtimeIncomingAudioSource.h"
++#include <wtf/MediaTime.h>
++
++namespace WebCore {
++
++// A remote audio track: the 16-bit PCM libwebrtc hands over every 10 ms (when
++// LibWebRTCAudioModule pulls render data) as LibavAudioData.
++class RealtimeIncomingAudioSourceLibav final : public RealtimeIncomingAudioSource {
++public:
++    static Ref<RealtimeIncomingAudioSourceLibav> create(Ref<webrtc::AudioTrackInterface>&&, String&&);
++    ~RealtimeIncomingAudioSourceLibav();
++
++private:
++    RealtimeIncomingAudioSourceLibav(Ref<webrtc::AudioTrackInterface>&&, String&&);
++
++    // webrtc::AudioTrackSinkInterface
++    void OnData(const void* audioData, int bitsPerSample, int sampleRate, size_t numberOfChannels, size_t numberOfFrames) final;
++
++    uint64_t m_numberOfFrames { 0 };
++    int m_sampleRate { 0 };
++    MediaTime m_baseTime { MediaTime::invalidTime() };
++};
++
++} // namespace WebCore
++
++#endif // USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeIncomingVideoSourceLibav.cpp b/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeIncomingVideoSourceLibav.cpp
+new file mode 100644
+index 000000000..efeb90b25
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeIncomingVideoSourceLibav.cpp
+@@ -0,0 +1,76 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "RealtimeIncomingVideoSourceLibav.h"
++
++#if USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
++
++#include "LibavWebRTCVideoFrame.h"
++#include "VideoFrame.h"
++
++namespace WebCore {
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++Ref<RealtimeIncomingVideoSource> RealtimeIncomingVideoSource::create(Ref<webrtc::VideoTrackInterface>&& videoTrack, String&& trackId)
++{
++    auto source = RealtimeIncomingVideoSourceLibav::create(WTF::move(videoTrack), WTF::move(trackId));
++    source->start();
++    return source;
++}
++
++Ref<RealtimeIncomingVideoSourceLibav> RealtimeIncomingVideoSourceLibav::create(Ref<webrtc::VideoTrackInterface>&& videoTrack, String&& trackId)
++{
++    return adoptRef(*new RealtimeIncomingVideoSourceLibav(WTF::move(videoTrack), WTF::move(trackId)));
++}
++
++RealtimeIncomingVideoSourceLibav::RealtimeIncomingVideoSourceLibav(Ref<webrtc::VideoTrackInterface>&& videoTrack, String&& videoTrackId)
++    : RealtimeIncomingVideoSource(WTF::move(videoTrack), WTF::move(videoTrackId))
++{
++}
++
++RealtimeIncomingVideoSourceLibav::~RealtimeIncomingVideoSourceLibav()
++{
++    stop();
++}
++
++void RealtimeIncomingVideoSourceLibav::OnFrame(const webrtc::VideoFrame& webrtcFrame)
++{
++    if (!isProducingData())
++        return;
++
++    auto videoFrame = videoFrameFromWebRTCVideoFrame(webrtcFrame, MediaTime(webrtcFrame.timestamp_us(), 1000000));
++    if (!videoFrame)
++        return;
++
++    videoFrameAvailable(*videoFrame, metadataFromVideoFrame(webrtcFrame));
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++} // namespace WebCore
++
++#endif // USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeIncomingVideoSourceLibav.h b/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeIncomingVideoSourceLibav.h
+new file mode 100644
+index 000000000..3b143883e
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeIncomingVideoSourceLibav.h
+@@ -0,0 +1,49 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
++
++#include "RealtimeIncomingVideoSource.h"
++
++namespace WebCore {
++
++// A remote video track: libwebrtc's decoded frames as VideoFrameLibav.
++class RealtimeIncomingVideoSourceLibav final : public RealtimeIncomingVideoSource {
++public:
++    static Ref<RealtimeIncomingVideoSourceLibav> create(Ref<webrtc::VideoTrackInterface>&&, String&&);
++    ~RealtimeIncomingVideoSourceLibav();
++
++private:
++    RealtimeIncomingVideoSourceLibav(Ref<webrtc::VideoTrackInterface>&&, String&&);
++
++    // webrtc::VideoSinkInterface
++    void OnFrame(const webrtc::VideoFrame&) final;
++};
++
++} // namespace WebCore
++
++#endif // USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeOutgoingAudioSourceLibav.cpp b/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeOutgoingAudioSourceLibav.cpp
+new file mode 100644
+index 000000000..7bb9fc63b
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeOutgoingAudioSourceLibav.cpp
+@@ -0,0 +1,171 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "RealtimeOutgoingAudioSourceLibav.h"
++
++#if USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
++
++#include "LibWebRTCAudioFormat.h"
++#include "LibWebRTCProvider.h"
++#include "Logging.h"
++#include <wtf/TZoneMallocInlines.h>
++
++extern "C" {
++#include <libavutil/audio_fifo.h>
++#include <libavutil/channel_layout.h>
++#include <libavutil/frame.h>
++#include <libswresample/swresample.h>
++}
++
++namespace WebCore {
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++WTF_MAKE_TZONE_ALLOCATED_IMPL(RealtimeOutgoingAudioSourceLibav);
++
++Ref<RealtimeOutgoingAudioSource> RealtimeOutgoingAudioSource::create(Ref<MediaStreamTrackPrivate>&& audioSource)
++{
++    return RealtimeOutgoingAudioSourceLibav::create(WTF::move(audioSource));
++}
++
++RealtimeOutgoingAudioSourceLibav::RealtimeOutgoingAudioSourceLibav(Ref<MediaStreamTrackPrivate>&& audioSource)
++    : RealtimeOutgoingAudioSource(WTF::move(audioSource))
++{
++}
++
++RealtimeOutgoingAudioSourceLibav::~RealtimeOutgoingAudioSourceLibav()
++{
++    Locker locker { m_lock };
++    resetConverter();
++}
++
++void RealtimeOutgoingAudioSourceLibav::resetConverter()
++{
++    swr_free(&m_converter);
++    if (m_fifo) {
++        av_audio_fifo_free(m_fifo);
++        m_fifo = nullptr;
++    }
++    m_inputDescription = std::nullopt;
++}
++
++bool RealtimeOutgoingAudioSourceLibav::ensureConverter(const AVFrame& frame)
++{
++    LibavAudioStreamDescription description(frame);
++    if (m_converter && m_inputDescription && *m_inputDescription == description)
++        return true;
++
++    resetConverter();
++
++    AVChannelLayout inputLayout;
++    if (frame.ch_layout.order != AV_CHANNEL_ORDER_UNSPEC && frame.ch_layout.nb_channels > 0)
++        av_channel_layout_copy(&inputLayout, &frame.ch_layout);
++    else
++        av_channel_layout_default(&inputLayout, std::max(1, frame.ch_layout.nb_channels));
++
++    // libwebrtc takes mono or stereo; more channels are downmixed to stereo.
++    m_outputChannels = inputLayout.nb_channels >= 2 ? 2 : 1;
++    AVChannelLayout outputLayout;
++    av_channel_layout_default(&outputLayout, m_outputChannels);
++
++    int result = swr_alloc_set_opts2(&m_converter, &outputLayout, AV_SAMPLE_FMT_S16, LibWebRTCAudioFormat::sampleRate,
++        &inputLayout, static_cast<AVSampleFormat>(frame.format), frame.sample_rate, 0, nullptr);
++    av_channel_layout_uninit(&inputLayout);
++    av_channel_layout_uninit(&outputLayout);
++    if (result < 0 || swr_init(m_converter) < 0) {
++        RELEASE_LOG_ERROR(WebRTC, "RealtimeOutgoingAudioSourceLibav: no libswresample conversion from %d Hz, %d channels, format %d", frame.sample_rate, frame.ch_layout.nb_channels, frame.format);
++        swr_free(&m_converter);
++        return false;
++    }
++
++    m_fifo = av_audio_fifo_alloc(AV_SAMPLE_FMT_S16, m_outputChannels, LibWebRTCAudioFormat::sampleRate / 10);
++    if (!m_fifo) {
++        swr_free(&m_converter);
++        return false;
++    }
++    m_inputDescription = description;
++    return true;
++}
++
++void RealtimeOutgoingAudioSourceLibav::audioSamplesAvailable(const MediaTime&, const PlatformAudioData& audioData, const AudioStreamDescription&, size_t)
++{
++    auto* libavData = dynamicDowncast<LibavAudioData>(audioData);
++    if (!libavData || !libavData->frame() || !libavData->frame()->nb_samples) {
++        if (!m_didLogUnsupportedData) {
++            m_didLogUnsupportedData = true;
++            RELEASE_LOG_ERROR(WebRTC, "RealtimeOutgoingAudioSourceLibav: the audio source does not produce LibavAudioData, nothing is sent");
++        }
++        return;
++    }
++
++    DisableMallocRestrictionsForCurrentThreadScope disableMallocRestrictions;
++    const AVFrame& frame = *libavData->frame();
++    {
++        Locker locker { m_lock };
++        if (!ensureConverter(frame))
++            return;
++
++        int capacity = swr_get_out_samples(m_converter, frame.nb_samples);
++        if (capacity <= 0)
++            return;
++        m_convertedBuffer.resize(static_cast<size_t>(capacity) * m_outputChannels * LibWebRTCAudioFormat::sampleByteSize);
++        uint8_t* output[1] = { m_convertedBuffer.mutableSpan().data() };
++        int converted = swr_convert(m_converter, output, capacity, const_cast<const uint8_t**>(frame.extended_data), frame.nb_samples);
++        if (converted <= 0)
++            return;
++        void* fifoInput[1] = { output[0] };
++        if (av_audio_fifo_write(m_fifo, fifoInput, converted) < converted)
++            RELEASE_LOG_ERROR(WebRTC, "RealtimeOutgoingAudioSourceLibav: audio FIFO write failed");
++    }
++
++    LibWebRTCProvider::signalingThread().BlockingCall([protectedThis = Ref { *this }] {
++        protectedThis->pullAudioData();
++    });
++}
++
++void RealtimeOutgoingAudioSourceLibav::pullAudioData()
++{
++    Locker locker { m_lock };
++    if (!m_fifo)
++        return;
++
++    constexpr size_t chunkFrames = LibWebRTCAudioFormat::chunkSampleCount;
++    m_chunkBuffer.resize(chunkFrames * m_outputChannels * LibWebRTCAudioFormat::sampleByteSize);
++    while (av_audio_fifo_size(m_fifo) >= static_cast<int>(chunkFrames)) {
++        void* chunk[1] = { m_chunkBuffer.mutableSpan().data() };
++        if (av_audio_fifo_read(m_fifo, chunk, chunkFrames) < static_cast<int>(chunkFrames))
++            return;
++        if (isSilenced())
++            memsetSpan(m_chunkBuffer.mutableSpan(), 0);
++        sendAudioFrames(m_chunkBuffer.span(), LibWebRTCAudioFormat::sampleSize, LibWebRTCAudioFormat::sampleRate, m_outputChannels, chunkFrames);
++    }
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++} // namespace WebCore
++
++#endif // USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeOutgoingAudioSourceLibav.h b/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeOutgoingAudioSourceLibav.h
+new file mode 100644
+index 000000000..6215c6c6e
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeOutgoingAudioSourceLibav.h
+@@ -0,0 +1,85 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
++
++#include "LibavAudioData.h"
++#include "RealtimeOutgoingAudioSource.h"
++#include <wtf/CheckedRef.h>
++#include <wtf/Lock.h>
++#include <wtf/TZoneMalloc.h>
++#include <wtf/Vector.h>
++
++struct AVAudioFifo;
++struct SwrContext;
++
++namespace WebCore {
++
++// A local audio track sent through libwebrtc: LibavAudioData from libav
++// capture sources, converted with libswresample to libwebrtc's format
++// (interleaved signed 16-bit, 48 kHz, mono or stereo) and sent in 10 ms
++// chunks.
++class RealtimeOutgoingAudioSourceLibav final : public RealtimeOutgoingAudioSource, public CanMakeCheckedPtr<RealtimeOutgoingAudioSourceLibav> {
++    WTF_MAKE_TZONE_ALLOCATED(RealtimeOutgoingAudioSourceLibav);
++    WTF_OVERRIDE_DELETE_FOR_CHECKED_PTR(RealtimeOutgoingAudioSourceLibav);
++public:
++    static Ref<RealtimeOutgoingAudioSourceLibav> create(Ref<MediaStreamTrackPrivate>&& audioTrackPrivate)
++    {
++        return adoptRef(*new RealtimeOutgoingAudioSourceLibav(WTF::move(audioTrackPrivate)));
++    }
++
++private:
++    explicit RealtimeOutgoingAudioSourceLibav(Ref<MediaStreamTrackPrivate>&&);
++    ~RealtimeOutgoingAudioSourceLibav();
++
++    // CheckedPtr interface
++    uint32_t checkedPtrCount() const final { return CanMakeCheckedPtr::checkedPtrCount(); }
++    uint32_t checkedPtrCountWithoutThreadCheck() const final { return CanMakeCheckedPtr::checkedPtrCountWithoutThreadCheck(); }
++    void incrementCheckedPtrCount() const final { CanMakeCheckedPtr::incrementCheckedPtrCount(); }
++    void decrementCheckedPtrCount() const final { CanMakeCheckedPtr::decrementCheckedPtrCount(); }
++    void setDidBeginCheckedPtrDeletion() final { CanMakeCheckedPtr::setDidBeginCheckedPtrDeletion(); }
++
++    // RealtimeMediaSource::AudioSampleObserver
++    void audioSamplesAvailable(const MediaTime&, const PlatformAudioData&, const AudioStreamDescription&, size_t) final;
++
++    bool ensureConverter(const AVFrame&) WTF_REQUIRES_LOCK(m_lock);
++    void resetConverter() WTF_REQUIRES_LOCK(m_lock);
++    void pullAudioData();
++
++    Lock m_lock;
++    SwrContext* m_converter WTF_GUARDED_BY_LOCK(m_lock) { nullptr };
++    AVAudioFifo* m_fifo WTF_GUARDED_BY_LOCK(m_lock) { nullptr };
++    std::optional<LibavAudioStreamDescription> m_inputDescription WTF_GUARDED_BY_LOCK(m_lock);
++    unsigned m_outputChannels WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    Vector<uint8_t> m_convertedBuffer WTF_GUARDED_BY_LOCK(m_lock);
++    Vector<uint8_t> m_chunkBuffer WTF_GUARDED_BY_LOCK(m_lock);
++    bool m_didLogUnsupportedData { false };
++};
++
++} // namespace WebCore
++
++#endif // USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeOutgoingVideoSourceLibav.cpp b/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeOutgoingVideoSourceLibav.cpp
+new file mode 100644
+index 000000000..4214478ff
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeOutgoingVideoSourceLibav.cpp
+@@ -0,0 +1,94 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "RealtimeOutgoingVideoSourceLibav.h"
++
++#if USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
++
++#include "LibavWebRTCVideoFrame.h"
++#include "webrtc/api/video/i420_buffer.h"
++
++namespace WebCore {
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++Ref<RealtimeOutgoingVideoSource> RealtimeOutgoingVideoSource::create(Ref<MediaStreamTrackPrivate>&& videoSource)
++{
++    return RealtimeOutgoingVideoSourceLibav::create(WTF::move(videoSource));
++}
++
++Ref<RealtimeOutgoingVideoSourceLibav> RealtimeOutgoingVideoSourceLibav::create(Ref<MediaStreamTrackPrivate>&& videoSource)
++{
++    return adoptRef(*new RealtimeOutgoingVideoSourceLibav(WTF::move(videoSource)));
++}
++
++RealtimeOutgoingVideoSourceLibav::RealtimeOutgoingVideoSourceLibav(Ref<MediaStreamTrackPrivate>&& videoSource)
++    : RealtimeOutgoingVideoSource(WTF::move(videoSource))
++{
++}
++
++void RealtimeOutgoingVideoSourceLibav::videoFrameAvailable(VideoFrame& videoFrame, VideoFrameTimeMetadata)
++{
++    switch (videoFrame.rotation()) {
++    case VideoFrame::Rotation::None:
++        m_currentRotation = webrtc::kVideoRotation_0;
++        break;
++    case VideoFrame::Rotation::UpsideDown:
++        m_currentRotation = webrtc::kVideoRotation_180;
++        break;
++    case VideoFrame::Rotation::Right:
++        m_currentRotation = webrtc::kVideoRotation_90;
++        break;
++    case VideoFrame::Rotation::Left:
++        m_currentRotation = webrtc::kVideoRotation_270;
++        break;
++    }
++
++    auto frameSize = videoFrame.presentationSize();
++    if (frameSize.isEmpty())
++        return;
++    frameSize.scale(videoFrameScaling());
++
++    PlatformVideoColorSpace colorSpace;
++    auto buffer = webRTCVideoFrameBufferFromVideoFrame(videoFrame, frameSize, colorSpace);
++    if (!buffer)
++        return;
++
++    sendFrame(WTF::move(buffer), colorSpace);
++}
++
++webrtc::scoped_refptr<webrtc::VideoFrameBuffer> RealtimeOutgoingVideoSourceLibav::createBlackFrame(size_t width, size_t height)
++{
++    auto buffer = webrtc::I420Buffer::Create(width, height);
++    webrtc::I420Buffer::SetBlack(buffer.get());
++    return buffer;
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++} // namespace WebCore
++
++#endif // USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeOutgoingVideoSourceLibav.h b/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeOutgoingVideoSourceLibav.h
+new file mode 100644
+index 000000000..ae855bd10
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libwebrtc/libav/RealtimeOutgoingVideoSourceLibav.h
+@@ -0,0 +1,51 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
++
++#include "RealtimeOutgoingVideoSource.h"
++
++namespace WebCore {
++
++// A local video track sent through libwebrtc: each VideoFrame (libav or any
++// other kind) becomes an I420 libwebrtc buffer at the sender's scale.
++class RealtimeOutgoingVideoSourceLibav final : public RealtimeOutgoingVideoSource {
++public:
++    static Ref<RealtimeOutgoingVideoSourceLibav> create(Ref<MediaStreamTrackPrivate>&&);
++
++private:
++    explicit RealtimeOutgoingVideoSourceLibav(Ref<MediaStreamTrackPrivate>&&);
++
++    webrtc::scoped_refptr<webrtc::VideoFrameBuffer> createBlackFrame(size_t, size_t) final;
++
++    // RealtimeMediaSource::VideoFrameObserver
++    void videoFrameAvailable(VideoFrame&, VideoFrameTimeMetadata) final;
++};
++
++} // namespace WebCore
++
++#endif // USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
+diff --git a/Source/WebKit/WebProcess/Network/webrtc/LibWebRTCProvider.h b/Source/WebKit/WebProcess/Network/webrtc/LibWebRTCProvider.h
+index 063e6a1b0..ebbfb837e 100644
+--- a/Source/WebKit/WebProcess/Network/webrtc/LibWebRTCProvider.h
++++ b/Source/WebKit/WebProcess/Network/webrtc/LibWebRTCProvider.h
+@@ -34,6 +34,8 @@
+ 
+ #if PLATFORM(COCOA)
+ #include <WebCore/LibWebRTCProviderCocoa.h>
++#elif USE(LIBAV_WEBRTC)
++#include <WebCore/LibWebRTCProviderLibav.h>
+ #elif USE(GSTREAMER)
+ #include <WebCore/LibWebRTCProviderGStreamer.h>
+ #endif
+@@ -49,6 +51,8 @@ class WebPage;
+ 
+ #if PLATFORM(COCOA)
+ using LibWebRTCProviderBase = WebCore::LibWebRTCProviderCocoa;
++#elif USE(LIBAV_WEBRTC)
++using LibWebRTCProviderBase = WebCore::LibWebRTCProviderLibav;
+ #elif USE(GSTREAMER)
+ using LibWebRTCProviderBase = WebCore::LibWebRTCProviderGStreamer;
+ #else
+diff --git a/Source/cmake/LibavChecks.cmake b/Source/cmake/LibavChecks.cmake
+index 7231ab96d..7f80ec972 100644
+--- a/Source/cmake/LibavChecks.cmake
++++ b/Source/cmake/LibavChecks.cmake
+@@ -16,3 +16,15 @@ endif ()
+ if (USE_LIBAV AND ENABLE_MEDIA_STREAM AND NOT USE_GSTREAMER)
+     SET_AND_EXPOSE_TO_BUILD(USE_LIBAV_CAPTURE ON)
+ endif ()
++
++# Without GStreamer, WebRTC's media glue can only be libav's.
++if (USE_LIBAV AND USE_LIBWEBRTC AND NOT USE_GSTREAMER)
++    set(USE_LIBAV_WEBRTC ON)
++endif ()
++
++if (USE_LIBAV_WEBRTC)
++    if (NOT USE_LIBWEBRTC)
++        message(FATAL_ERROR "USE_LIBAV_WEBRTC needs WebRTC (ENABLE_WEB_RTC and ENABLE_MEDIA_STREAM).")
++    endif ()
++    # Uses libswscale and libswresample, which phase 1 (playback) adds to LIBAV.
++endif ()
+diff --git a/Source/cmake/LibavDefinitions.cmake b/Source/cmake/LibavDefinitions.cmake
+index 8ee6678d4..3d5f13b1c 100644
+--- a/Source/cmake/LibavDefinitions.cmake
++++ b/Source/cmake/LibavDefinitions.cmake
+@@ -17,3 +17,8 @@ WEBKIT_OPTION_DEPEND(USE_LIBAV_WEBAUDIO USE_LIBAV)
+ # while GStreamer is on; LibavChecks.cmake turns it on when GStreamer is off.
+ WEBKIT_OPTION_DEFINE(USE_LIBAV_CAPTURE "Whether media capture uses libav and media plugins instead of GStreamer" PRIVATE OFF)
+ WEBKIT_OPTION_DEPEND(USE_LIBAV_CAPTURE USE_LIBAV)
++# WebRTC's media glue (codec factories, frame conversion, incoming and outgoing
++# sources) on libav instead of GStreamer. Turned on by LibavChecks.cmake when
++# GStreamer is off.
++WEBKIT_OPTION_DEFINE(USE_LIBAV_WEBRTC "Whether WebRTC uses libav instead of GStreamer for its media glue" PRIVATE OFF)
++WEBKIT_OPTION_DEPEND(USE_LIBAV_WEBRTC USE_LIBAV)

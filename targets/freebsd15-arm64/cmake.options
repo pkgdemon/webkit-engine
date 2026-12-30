@@ -29,6 +29,11 @@
 # The libav media engine (patch 0017), built next to GStreamer until it
 # takes over each media area (webkit-engine#42).
 -DUSE_LIBAV=ON
+# Web Audio, capture and WebRTC's media glue on libav too (patches 0018-0024);
+# GStreamer keeps only what these don't cover until phase 6.
+-DUSE_LIBAV_WEBAUDIO=ON
+-DUSE_LIBAV_CAPTURE=ON
+-DUSE_LIBAV_WEBRTC=ON
 -DENABLE_VIDEO=ON
 -DENABLE_WEB_AUDIO=ON
 -DENABLE_MEDIA_SOURCE=ON
