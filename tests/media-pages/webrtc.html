@@ -24,7 +24,8 @@ const fail = m => { log('FAIL ' + m); document.title = 'FAIL ' + m; };
     a.onicecandidate = e => e.candidate && b.addIceCandidate(e.candidate);
     b.onicecandidate = e => e.candidate && a.addIceCandidate(e.candidate);
     const got = [];
-    b.ontrack = e => { got.push(e.track.kind); log('remote ' + e.track.kind); };
+    const rv = document.createElement('video'); rv.autoplay = true; rv.muted = false; rv.width = 320; rv.height = 240; document.body.appendChild(rv);
+    b.ontrack = e => { got.push(e.track.kind); log('remote ' + e.track.kind); if (!rv.srcObject) rv.srcObject = e.streams[0]; };
     stream.getTracks().forEach(t => a.addTrack(t, stream));
     await a.setLocalDescription(); await b.setRemoteDescription(a.localDescription);
     await b.setLocalDescription(); await a.setRemoteDescription(b.localDescription);
@@ -36,9 +37,11 @@ const fail = m => { log('FAIL ' + m); document.title = 'FAIL ' + m; };
                       if (s.type === 'inbound-rtp' && s.kind === 'audio') apk = s.packetsReceived; });
     bs.forEach(s => { if (s.id === codec) codec = s.mimeType; });
     log('state ' + a.connectionState + ' encoded ' + enc + ' decoded ' + dec + ' codec ' + codec + ' audio packets ' + apk + ' tracks ' + got);
+    log('remote <video>: readyState ' + rv.readyState + ' ' + rv.videoWidth + 'x' + rv.videoHeight + ' paused ' + rv.paused + (rv.error ? ' error ' + rv.error.code : ''));
     if (dec < 30) return fail('video frames decoded ' + dec + ' (encoded ' + enc + ')');
     if (apk < 50) return fail('audio packets ' + apk);
-    document.title = 'DONE webrtc ' + codec + ' decoded=' + dec + ' audio=' + apk;
+    if (rv.readyState < 2 || !rv.videoWidth) return fail('remote video element not showing (readyState ' + rv.readyState + ')');
+    document.title = 'DONE webrtc ' + codec + ' remote-video=' + rv.videoWidth + 'x' + rv.videoHeight + ' decoded=' + dec + ' audio=' + apk;
   } catch (e) { fail(String(e)); }
 })();
 </script></body></html>
