@@ -8,9 +8,10 @@ const src = q.get('src'), type = q.get('type');
 const v = document.getElementById('v');
 const log = m => console.log('mse: ' + m);
 const fail = m => { log('FAIL ' + m); document.title = 'FAIL ' + m; };
+// `what` is a function, so the failure message shows the state at the timeout.
 const waitFor = (cond, ms, what) => new Promise((res, rej) => {
   const t0 = performance.now();
-  (function poll() { if (cond()) return res(); if (performance.now() - t0 > ms) return rej(what); setTimeout(poll, 100); })();
+  (function poll() { if (cond()) return res(); if (performance.now() - t0 > ms) return rej(what()); setTimeout(poll, 100); })();
 });
 (async () => {
   try {
@@ -27,13 +28,13 @@ const waitFor = (cond, ms, what) => new Promise((res, rej) => {
     ms.endOfStream();
     log('buffered ' + sb.buffered.start(0).toFixed(2) + '-' + sb.buffered.end(0).toFixed(2) + ' duration ' + v.duration);
     await v.play();
-    await waitFor(() => v.currentTime > 1.5, 15000, 'no progress to 1.5 s (t=' + v.currentTime + ')');
+    await waitFor(() => v.currentTime > 1.5, 15000, () => 'no progress to 1.5 s (t=' + v.currentTime + ')');
     log('played to ' + v.currentTime.toFixed(2) + ' size ' + v.videoWidth + 'x' + v.videoHeight);
     v.currentTime = 3.0;
     await new Promise(r => v.addEventListener('seeked', r, { once: true }));
     log('seeked to ' + v.currentTime.toFixed(2));
-    await waitFor(() => v.currentTime > 3.3, 10000, 'no progress after seek (t=' + v.currentTime + ')');
-    await waitFor(() => v.ended, 10000, 'never ended (t=' + v.currentTime + ')');
+    await waitFor(() => v.currentTime > 3.3, 10000, () => 'no progress after seek (t=' + v.currentTime + ')');
+    await waitFor(() => v.ended, 10000, () => 'never ended (t=' + v.currentTime + ' d=' + v.duration + ')');
     document.title = 'DONE mse ' + type + ' t=' + v.currentTime.toFixed(2) + ' ' + v.videoWidth + 'x' + v.videoHeight;
   } catch (e) { fail(String(e) + (v.error ? ' media error ' + v.error.code + ' ' + v.error.message : '')); }
 })();
