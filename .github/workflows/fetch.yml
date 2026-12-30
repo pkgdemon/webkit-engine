@@ -35,12 +35,12 @@ jobs:
       - name: utils/build-script --fetch-only
         run: |
           start=$(date +%s)
-          utils/build-script --fetch-only
+          utils/build-script --preset linux-amd64 --fetch-only
           end=$(date +%s)
           echo "SECONDS_TAKEN=$((end - start))" >> "$GITHUB_ENV"
 
       - name: Run it again (should be a no-op)
-        run: utils/build-script --fetch-only
+        run: utils/build-script --preset linux-amd64 --fetch-only
 
       - name: Report
         run: |
