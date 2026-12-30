@@ -70,7 +70,10 @@ Each step is safe to repeat:
    unrelated places, build `tests/load-page.c` against it, and load a page
    from each; the helper processes must come from that same copy.
 
-The engine is always built with media (GStreamer) and WebRTC (libwebrtc) on.
+The engine is always built with media and WebRTC (libwebrtc) on. Media is
+GStreamer plus the libav media engine (`USE_LIBAV`, `USE_LIBAV_WEBAUDIO`,
+`USE_LIBAV_CAPTURE` and `USE_LIBAV_WEBRTC` in `cmake.options`); the
+`freebsd15-amd64-nogst` target turns GStreamer off.
 Expect a couple of hours the first time on four cores, about 20 GB of disk,
 and minutes for rebuilds once ccache is warm.
 

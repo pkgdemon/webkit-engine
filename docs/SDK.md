@@ -26,6 +26,37 @@ NextBSD provides what they use:
 - **Speakers** listed to pages, so a call can choose one with `setSinkId()`
   (0015).
 
+### Media on libav
+
+Media is moving from GStreamer to FFmpeg's libav (webkit-engine#42). Every
+SDK now also carries the libav media engine (patches 0017-0027): playback,
+Media Source Extensions, Web Audio, capture and WebRTC's media on libav. In
+these SDKs Web Audio, capture and WebRTC already use it. `<video>` and
+`<audio>` still use GStreamer unless `WEBKIT_LIBAV_MEDIA=1` is set. The
+`freebsd15-amd64-nogst` target builds the engine with GStreamer turned off.
+
+Cameras, microphones, screens and speakers reach libav through media
+plugins: small shared libraries written against the plain-C interface in
+`Headers/wpe-webkit-2.0/wkmedia/wkmedia-plugin.h`. They load from
+`WKMEDIA_PLUGIN_PATH`, which WebKit.framework fills with each GNUstep
+domain's `Library/WebKit/Plugins`. NextBSD's (`wsdisplay`, `camerad`,
+`audiod`) are in
+[webkit-media-plugins](https://github.com/webkit-on-gnustep/webkit-media-plugins).
+For tests, `WKMEDIA_MOCK=1` adds a mock camera, microphone and screen.
+
+Environment variables, for testing:
+
+- `WEBKIT_LIBAV_MEDIA=1`: the libav engine plays `<video>` and `<audio>`
+  ahead of GStreamer.
+- `WEBKIT_LIBAV_AUDIO_OUTPUT=oss|alsa|null|file:/path.wav`: where sound
+  goes (the default is OSS on FreeBSD and ALSA on Linux).
+- `WEBKIT_LIBAV_DEBUG=1`: the engine logs what it does to stderr.
+
+`tests/play-media.c`, `tests/run-page.c` and `tests/media-pages/` are the
+media tests the libav work was proven with.
+
+### GStreamer plugins
+
 NextBSD's own GStreamer plugins (`wsdisplay` for the screen, `camerad` for
 cameras, `audiod` for Sound's device names and an output that changes
 mid-call) come from
