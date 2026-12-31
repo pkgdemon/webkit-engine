@@ -1,0 +1,3629 @@
+From: Joseph Maloney
+Subject: [libav] Capture through media plugins (phase 4, #39)
+
+The plain-C plugin interface wkmedia-plugin.h (installed with the SDK), a plugin loader, device managers and camera/microphone/screen sources producing VideoFrameLibav and LibavAudioData, a built-in mock plugin (WKMEDIA_MOCK=1), and speaker output through plugins. Under USE_LIBAV_CAPTURE.
+
+- libav capture: the media plugin interface (wkmedia-plugin.h) and build option
+- libav capture: cameras, microphones, screens and speakers from media plugins
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/Source/WebCore/platform/Libav.cmake b/Source/WebCore/platform/Libav.cmake
+index 0bd9fe30f..7f7a81dda 100644
+--- a/Source/WebCore/platform/Libav.cmake
++++ b/Source/WebCore/platform/Libav.cmake
+@@ -17,3 +17,4 @@ list(APPEND WebCore_LIBRARIES
+ )
+ 
+ include(platform/LibavAudio.cmake)
++include(platform/LibavCapture.cmake)
+diff --git a/Source/WebCore/platform/LibavCapture.cmake b/Source/WebCore/platform/LibavCapture.cmake
+new file mode 100644
+index 000000000..d45a6ae50
+--- /dev/null
++++ b/Source/WebCore/platform/LibavCapture.cmake
+@@ -0,0 +1,38 @@
++# Copyright (C) 2026 Joseph Maloney
++# SPDX-License-Identifier: BSD-2-Clause
++#
++# Capture for getUserMedia and getDisplayMedia on libav and media plugins
++# (webkit-engine#39): cameras, microphones, screens and speakers come from
++# plugins built against wkmedia-plugin.h, which the SDK installs, and from a
++# built-in mock plugin for testing. The sources build with USE_LIBAV_CAPTURE
++# (LibavDefinitions.cmake; on by itself when GStreamer is off), and then take
++# over RealtimeMediaSourceCenter's default factories from GStreamer's.
++
++if (ENABLE_MEDIA_STREAM AND USE_LIBAV_CAPTURE)
++    list(APPEND WebCore_PRIVATE_INCLUDE_DIRECTORIES
++        "${WEBCORE_DIR}/platform/mediastream/libav"
++    )
++
++    list(APPEND WebCore_SOURCES
++        platform/mediastream/libav/LibavAudioCaptureSource.cpp
++        platform/mediastream/libav/LibavAudioData.cpp
++        platform/mediastream/libav/LibavCaptureDeviceManager.cpp
++        platform/mediastream/libav/LibavMediaPlugins.cpp
++        platform/mediastream/libav/LibavMockMediaPlugin.cpp
++        platform/mediastream/libav/LibavPluginAudioOutput.cpp
++        platform/mediastream/libav/LibavVideoCaptureSource.cpp
++        platform/mediastream/libav/LibavVideoFrameConverter.cpp
++        platform/mediastream/libav/RealtimeMediaSourceCenterLibav.cpp
++    )
++
++    list(APPEND WebCore_LIBRARIES
++        ${CMAKE_DL_LIBS}
++    )
++endif ()
++
++# The plugin interface is plain C and ships in the SDK whatever the options,
++# so plugins can be built against any engine SDK.
++install(FILES "${WEBCORE_DIR}/platform/mediastream/libav/wkmedia-plugin.h"
++    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/wpe-webkit-${WPE_API_VERSION}/wkmedia"
++    COMPONENT "Development"
++)
+diff --git a/Source/WebCore/platform/audio/AudioStreamDescription.h b/Source/WebCore/platform/audio/AudioStreamDescription.h
+index 42b0060c8..bc35e0010 100644
+--- a/Source/WebCore/platform/audio/AudioStreamDescription.h
++++ b/Source/WebCore/platform/audio/AudioStreamDescription.h
+@@ -35,6 +35,7 @@ struct PlatformDescription {
+         None,
+         CAAudioStreamBasicType,
+         GStreamerAudioStreamDescription,
++        LibavAudioStreamDescription, // mediastream/libav/LibavAudioData.h
+     } type { None };
+     Variant<std::nullptr_t, const AudioStreamBasicDescription*> description;
+ };
+diff --git a/Source/WebCore/platform/audio/PlatformAudioData.h b/Source/WebCore/platform/audio/PlatformAudioData.h
+index 1835cf738..39f10372f 100644
+--- a/Source/WebCore/platform/audio/PlatformAudioData.h
++++ b/Source/WebCore/platform/audio/PlatformAudioData.h
+@@ -38,6 +38,7 @@ public:
+         None,
+         WebAudioBufferList,
+         GStreamerAudioData,
++        LibavAudioData, // mediastream/libav/LibavAudioData.h
+     };
+ 
+     virtual Kind kind() const { return Kind::None; }
+diff --git a/Source/WebCore/platform/mediastream/gstreamer/RealtimeMediaSourceCenterGStreamer.cpp b/Source/WebCore/platform/mediastream/gstreamer/RealtimeMediaSourceCenterGStreamer.cpp
+index 7e8026516..f5be97dae 100644
+--- a/Source/WebCore/platform/mediastream/gstreamer/RealtimeMediaSourceCenterGStreamer.cpp
++++ b/Source/WebCore/platform/mediastream/gstreamer/RealtimeMediaSourceCenterGStreamer.cpp
+@@ -22,7 +22,7 @@
+ 
+ #include "config.h"
+ 
+-#if ENABLE(MEDIA_STREAM)
++#if ENABLE(MEDIA_STREAM) && !USE(LIBAV_CAPTURE) // libav capture: RealtimeMediaSourceCenterLibav.cpp
+ #include "RealtimeMediaSourceCenter.h"
+ 
+ #include "GStreamerAudioCaptureSource.h"
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.cpp b/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.cpp
+new file mode 100644
+index 000000000..8d0a9fe02
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.cpp
+@@ -0,0 +1,266 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavAudioCaptureSource.h"
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
++
++#include "LibavAudioData.h"
++#include "LibavCaptureDeviceManager.h"
++#include <string.h>
++#include <wtf/MainThread.h>
++#include <wtf/MediaTime.h>
++#include <wtf/NeverDestroyed.h>
++#include <wtf/text/MakeString.h>
++
++extern "C" {
++#include <libavutil/channel_layout.h>
++#include <libavutil/frame.h>
++#include <libavutil/samplefmt.h>
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++namespace WebCore {
++
++class LibavAudioCaptureSourceFactory final : public AudioCaptureFactory {
++public:
++    CaptureSourceOrError createAudioCaptureSource(const CaptureDevice& device, MediaDeviceHashSalts&& hashSalts, const MediaConstraints* constraints, std::optional<PageIdentifier> pageIdentifier) final
++    {
++        ASSERT(!device.isSpeakerDevice());
++        auto pluginDevice = LibavAudioCaptureDeviceManager::singleton().pluginDevice(device.persistentId());
++        if (!pluginDevice || pluginDevice->kind != WKMEDIA_KIND_MICROPHONE)
++            return CaptureSourceOrError({ makeString("No microphone "_s, device.persistentId()), MediaAccessDenialReason::HardwareError });
++        return LibavAudioCaptureSource::create(device, WTF::move(*pluginDevice), WTF::move(hashSalts), constraints, pageIdentifier);
++    }
++
++private:
++    CaptureDeviceManager& audioCaptureDeviceManager() final { return LibavAudioCaptureDeviceManager::singleton(); }
++    const Vector<CaptureDevice>& speakerDevices() const final { return LibavAudioCaptureDeviceManager::singleton().speakerDevices(); }
++};
++
++AudioCaptureFactory& LibavAudioCaptureSource::factory()
++{
++    static NeverDestroyed<LibavAudioCaptureSourceFactory> factory;
++    return factory.get();
++}
++
++CaptureSourceOrError LibavAudioCaptureSource::create(const CaptureDevice& device, LibavMediaPlugins::Device&& pluginDevice, MediaDeviceHashSalts&& hashSalts, const MediaConstraints* constraints, std::optional<PageIdentifier> pageIdentifier)
++{
++    auto source = adoptRef(*new LibavAudioCaptureSource(device, WTF::move(pluginDevice), WTF::move(hashSalts), pageIdentifier));
++    if (constraints) {
++        if (auto result = source->applyConstraints(*constraints))
++            return CaptureSourceOrError(CaptureSourceError { result->invalidConstraint });
++    }
++    return CaptureSourceOrError(WTF::move(source));
++}
++
++LibavAudioCaptureSource::LibavAudioCaptureSource(const CaptureDevice& device, LibavMediaPlugins::Device&& pluginDevice, MediaDeviceHashSalts&& hashSalts, std::optional<PageIdentifier> pageIdentifier)
++    : RealtimeMediaSource(device, WTF::move(hashSalts), pageIdentifier)
++    , m_device(WTF::move(pluginDevice))
++{
++    // The device's preferred rate until a page asks for another.
++    if (!m_device.audioModes.isEmpty() && m_device.audioModes[0].rate)
++        setSampleRate(m_device.audioModes[0].rate);
++}
++
++LibavAudioCaptureSource::~LibavAudioCaptureSource()
++{
++    closeStream();
++}
++
++bool LibavAudioCaptureSource::openStream()
++{
++    closeStream();
++
++    wkmedia_open_params params { };
++    params.struct_size = sizeof(params);
++    auto id = makeUTF8CString(m_device.pluginDeviceId);
++    params.device_id = id.legacyCStringPointer();
++    // Float, at the rate the page wants, in the device's channels.
++    params.audio = { WKMEDIA_SAMPLE_F32, static_cast<uint32_t>(std::max(0, sampleRate())), 0 };
++
++    wkmedia_stream_callbacks callbacks { };
++    callbacks.struct_size = sizeof(callbacks);
++    callbacks.context = this;
++    callbacks.audio_captured = audioCapturedCallback;
++    callbacks.state_changed = stateChangedCallback;
++
++    m_framesCaptured = 0;
++    m_streamRate = 0;
++    auto stream = LibavMediaPlugins::singleton().open(m_device, params, callbacks);
++    if (!stream) {
++        WTFLogAlways("wkmedia: can't open %s: %s", makeUTF8CString(m_device.persistentId).legacyCStringPointer(), strerror(-stream.error()));
++        return false;
++    }
++    m_stream = WTF::move(*stream);
++    if (int error = m_stream->start()) {
++        WTFLogAlways("wkmedia: can't start %s: %s", makeUTF8CString(m_device.persistentId).legacyCStringPointer(), strerror(-error));
++        closeStream();
++        return false;
++    }
++    return true;
++}
++
++void LibavAudioCaptureSource::closeStream()
++{
++    m_stream = nullptr;
++}
++
++void LibavAudioCaptureSource::startProducingData()
++{
++    if (!openStream())
++        captureFailed();
++}
++
++void LibavAudioCaptureSource::stopProducingData()
++{
++    closeStream();
++}
++
++void LibavAudioCaptureSource::settingsDidChange(OptionSet<RealtimeMediaSourceSettings::Flag> settings)
++{
++    m_currentSettings = std::nullopt;
++    if (settings.contains(RealtimeMediaSourceSettings::Flag::SampleRate) && m_stream && !openStream())
++        captureFailed();
++}
++
++void LibavAudioCaptureSource::audioCapturedCallback(void* context, const wkmedia_audio_buffer* buffer)
++{
++    if (buffer && buffer->struct_size >= offsetof(wkmedia_audio_buffer, timestamp_ns) + sizeof(buffer->timestamp_ns))
++        static_cast<LibavAudioCaptureSource*>(context)->audioCaptured(*buffer);
++}
++
++static AVSampleFormat avSampleFormat(uint32_t format)
++{
++    switch (format) {
++    case WKMEDIA_SAMPLE_S16:
++        return AV_SAMPLE_FMT_S16;
++    case WKMEDIA_SAMPLE_S32:
++        return AV_SAMPLE_FMT_S32;
++    case WKMEDIA_SAMPLE_F32:
++        return AV_SAMPLE_FMT_FLT;
++    default:
++        return AV_SAMPLE_FMT_NONE;
++    }
++}
++
++// On the plugin's thread.
++void LibavAudioCaptureSource::audioCaptured(const wkmedia_audio_buffer& buffer)
++{
++    auto format = avSampleFormat(buffer.format);
++    if (format == AV_SAMPLE_FMT_NONE || !buffer.rate || !buffer.channels || !buffer.frames || !buffer.data)
++        return;
++
++    // A change of rate starts the count again.
++    if (buffer.rate != m_streamRate) {
++        m_streamRate = buffer.rate;
++        m_framesCaptured = 0;
++    }
++    MediaTime presentationTime(m_framesCaptured, buffer.rate);
++    m_framesCaptured += buffer.frames;
++
++    if (!isProducingData() || muted())
++        return;
++
++    AVFrame* frame = av_frame_alloc();
++    if (!frame)
++        return;
++    frame->format = format;
++    frame->sample_rate = buffer.rate;
++    frame->nb_samples = buffer.frames;
++    av_channel_layout_default(&frame->ch_layout, buffer.channels);
++    if (av_frame_get_buffer(frame, 0) < 0) {
++        av_frame_free(&frame);
++        return;
++    }
++    memcpy(frame->data[0], buffer.data, static_cast<size_t>(buffer.frames) * buffer.channels * av_get_bytes_per_sample(format));
++
++    LibavAudioData data(frame);
++    LibavAudioStreamDescription description(frame);
++    av_frame_free(&frame);
++    audioSamplesAvailable(presentationTime, data, description, buffer.frames);
++}
++
++void LibavAudioCaptureSource::stateChangedCallback(void* context, uint32_t state, int error)
++{
++    if (state == WKMEDIA_STREAM_RUNNING)
++        return;
++    auto* source = static_cast<LibavAudioCaptureSource*>(context);
++    callOnMainThread([weakThis = ThreadSafeWeakPtr { *source }, state, error] {
++        RefPtr protectedThis = weakThis.get();
++        if (!protectedThis)
++            return;
++        protectedThis->closeStream();
++        if (state == WKMEDIA_STREAM_STOPPED)
++            protectedThis->end();
++        else {
++            WTFLogAlways("wkmedia: %s %s (%s)", makeUTF8CString(protectedThis->m_device.persistentId).legacyCStringPointer(),
++                state == WKMEDIA_STREAM_DENIED ? "was refused" : "failed", strerror(error < 0 ? -error : error));
++            protectedThis->captureFailed();
++        }
++    });
++}
++
++const RealtimeMediaSourceCapabilities& LibavAudioCaptureSource::capabilities()
++{
++    if (!m_capabilities) {
++        RealtimeMediaSourceCapabilities capabilities(settings().supportedConstraints());
++        capabilities.setDeviceId(hashedId());
++        capabilities.setGroupId(hashedGroupId());
++        capabilities.setEchoCancellation(RealtimeMediaSourceCapabilities::EchoCancellation::OnOrOff);
++        capabilities.setVolume({ 0.0, 1.0 });
++        capabilities.setSampleRate({ 8000, 96000 });
++        m_capabilities = WTF::move(capabilities);
++    }
++    return *m_capabilities;
++}
++
++const RealtimeMediaSourceSettings& LibavAudioCaptureSource::settings()
++{
++    if (!m_currentSettings) {
++        RealtimeMediaSourceSettings settings;
++        settings.setDeviceId(hashedId());
++        settings.setGroupId(hashedGroupId());
++        RealtimeMediaSourceSupportedConstraints supportedConstraints;
++        supportedConstraints.setSupportsDeviceId(true);
++        supportedConstraints.setSupportsEchoCancellation(true);
++        supportedConstraints.setSupportsVolume(true);
++        supportedConstraints.setSupportsSampleRate(true);
++        settings.setSupportedConstraints(supportedConstraints);
++        m_currentSettings = WTF::move(settings);
++    }
++    m_currentSettings->setVolume(volume());
++    m_currentSettings->setSampleRate(sampleRate());
++    m_currentSettings->setEchoCancellation(echoCancellation());
++    return *m_currentSettings;
++}
++
++} // namespace WebCore
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.h b/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.h
+new file mode 100644
+index 000000000..4c9948461
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.h
+@@ -0,0 +1,80 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
++
++#include <WebCore/CaptureDevice.h>
++#include <WebCore/MediaDeviceHashSalts.h>
++#include "LibavMediaPlugins.h"
++#include <WebCore/RealtimeMediaSource.h>
++#include <WebCore/RealtimeMediaSourceFactory.h>
++#include <wtf/ThreadSafeWeakPtr.h>
++
++namespace WebCore {
++
++// A microphone from a media plugin. Blocks arrive on the plugin's thread and
++// go to the source's observers as LibavAudioData, stamped by the samples
++// counted so far.
++class LibavAudioCaptureSource final : public RealtimeMediaSource, public ThreadSafeRefCountedAndCanMakeThreadSafeWeakPtr<LibavAudioCaptureSource, WTF::DestructionThread::MainRunLoop> {
++public:
++    static CaptureSourceOrError create(const CaptureDevice&, LibavMediaPlugins::Device&&, MediaDeviceHashSalts&&, const MediaConstraints*, std::optional<PageIdentifier>);
++    WEBCORE_EXPORT static AudioCaptureFactory& factory();
++
++    ~LibavAudioCaptureSource();
++
++    WTF_ABSTRACT_THREAD_SAFE_REF_COUNTED_AND_CAN_MAKE_WEAK_PTR_IMPL;
++
++    const RealtimeMediaSourceCapabilities& capabilities() final;
++    const RealtimeMediaSourceSettings& settings() final;
++
++private:
++    LibavAudioCaptureSource(const CaptureDevice&, LibavMediaPlugins::Device&&, MediaDeviceHashSalts&&, std::optional<PageIdentifier>);
++
++    bool isCaptureSource() const final { return true; }
++    CaptureDevice::DeviceType deviceType() const final { return CaptureDevice::DeviceType::Microphone; }
++    void startProducingData() final;
++    void stopProducingData() final;
++    void settingsDidChange(OptionSet<RealtimeMediaSourceSettings::Flag>) final;
++
++    bool openStream();
++    void closeStream();
++
++    static void audioCapturedCallback(void*, const wkmedia_audio_buffer*);
++    static void stateChangedCallback(void*, uint32_t, int);
++    void audioCaptured(const wkmedia_audio_buffer&);
++
++    LibavMediaPlugins::Device m_device;
++    std::unique_ptr<LibavMediaPlugins::Stream> m_stream;
++    uint64_t m_framesCaptured { 0 }; // the plugin's thread's
++    uint32_t m_streamRate { 0 };
++    std::optional<RealtimeMediaSourceCapabilities> m_capabilities;
++    std::optional<RealtimeMediaSourceSettings> m_currentSettings;
++};
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavAudioData.cpp b/Source/WebCore/platform/mediastream/libav/LibavAudioData.cpp
+new file mode 100644
+index 000000000..d59d938d2
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/LibavAudioData.cpp
+@@ -0,0 +1,122 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavAudioData.h"
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
++
++extern "C" {
++#include <libavutil/channel_layout.h>
++#include <libavutil/frame.h>
++#include <libavutil/samplefmt.h>
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++namespace WebCore {
++
++LibavAudioData::LibavAudioData(const AVFrame* frame)
++    : m_frame(av_frame_alloc())
++{
++    if (m_frame && av_frame_ref(m_frame, frame) < 0)
++        av_frame_free(&m_frame);
++}
++
++LibavAudioData::~LibavAudioData()
++{
++    av_frame_free(&m_frame);
++}
++
++size_t LibavAudioData::frameCount() const
++{
++    return m_frame ? m_frame->nb_samples : 0;
++}
++
++LibavAudioStreamDescription::LibavAudioStreamDescription(int sampleFormat, double sampleRate, uint32_t channels)
++    : m_sampleFormat(sampleFormat)
++    , m_sampleRate(sampleRate)
++    , m_channels(channels)
++{
++}
++
++LibavAudioStreamDescription::LibavAudioStreamDescription(const AVFrame* frame)
++    : m_sampleFormat(frame->format)
++    , m_sampleRate(frame->sample_rate)
++    , m_channels(frame->ch_layout.nb_channels)
++{
++}
++
++const PlatformDescription& LibavAudioStreamDescription::platformDescription() const
++{
++    m_platformDescription = { PlatformDescription::LibavAudioStreamDescription, nullptr };
++    return m_platformDescription;
++}
++
++AudioStreamDescription::PCMFormat LibavAudioStreamDescription::format() const
++{
++    switch (av_get_packed_sample_fmt(static_cast<AVSampleFormat>(m_sampleFormat))) {
++    case AV_SAMPLE_FMT_U8:
++        return Uint8;
++    case AV_SAMPLE_FMT_S16:
++        return Int16;
++    case AV_SAMPLE_FMT_S32:
++        return Int32;
++    case AV_SAMPLE_FMT_FLT:
++        return Float32;
++    case AV_SAMPLE_FMT_DBL:
++        return Float64;
++    default:
++        return None;
++    }
++}
++
++bool LibavAudioStreamDescription::isInterleaved() const
++{
++    return !av_sample_fmt_is_planar(static_cast<AVSampleFormat>(m_sampleFormat));
++}
++
++bool LibavAudioStreamDescription::isSignedInteger() const
++{
++    auto pcm = format();
++    return pcm == Int16 || pcm == Int32;
++}
++
++bool LibavAudioStreamDescription::isFloat() const
++{
++    auto pcm = format();
++    return pcm == Float32 || pcm == Float64;
++}
++
++uint32_t LibavAudioStreamDescription::sampleWordSize() const
++{
++    return av_get_bytes_per_sample(static_cast<AVSampleFormat>(m_sampleFormat));
++}
++
++} // namespace WebCore
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavAudioData.h b/Source/WebCore/platform/mediastream/libav/LibavAudioData.h
+new file mode 100644
+index 000000000..22930b59d
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/LibavAudioData.h
+@@ -0,0 +1,96 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
++
++#include "AudioStreamDescription.h"
++#include "PlatformAudioData.h"
++#include <wtf/TypeCasts.h>
++
++struct AVFrame;
++
++namespace WebCore {
++
++// Captured audio as libav holds it: a referenced AVFrame (packed or planar
++// samples, any AVSampleFormat), what a libav-based consumer (WebRTC's
++// outgoing audio, MediaRecorder, Web Audio's MediaStream source) takes from
++// RealtimeMediaSource::audioSamplesAvailable() and converts with
++// libswresample.
++class LibavAudioData final : public PlatformAudioData {
++public:
++    // Takes its own reference (av_frame_ref); the caller keeps `frame`.
++    explicit LibavAudioData(const AVFrame*);
++    ~LibavAudioData();
++
++    AVFrame* avFrame() const { return m_frame; }
++    size_t frameCount() const;
++
++private:
++    Kind kind() const final { return Kind::LibavAudioData; }
++    AVFrame* m_frame { nullptr };
++};
++
++// The format of LibavAudioData: an AVSampleFormat, rate and channel count.
++class LibavAudioStreamDescription final : public AudioStreamDescription {
++public:
++    LibavAudioStreamDescription(int avSampleFormat, double sampleRate, uint32_t channels);
++    explicit LibavAudioStreamDescription(const AVFrame*);
++
++    int avSampleFormat() const { return m_sampleFormat; }
++
++    const PlatformDescription& platformDescription() const final;
++    PCMFormat format() const final;
++    double sampleRate() const final { return m_sampleRate; }
++    bool isPCM() const final { return format() != None; }
++    bool isInterleaved() const final;
++    bool isSignedInteger() const final;
++    bool isFloat() const final;
++    bool isNativeEndian() const final { return true; }
++    uint32_t numberOfInterleavedChannels() const final { return isInterleaved() ? m_channels : 1; }
++    uint32_t numberOfChannelStreams() const final { return isInterleaved() ? 1 : m_channels; }
++    uint32_t numberOfChannels() const final { return m_channels; }
++    uint32_t sampleWordSize() const final;
++
++    bool operator==(const LibavAudioStreamDescription& other) const
++    {
++        return m_sampleFormat == other.m_sampleFormat && m_sampleRate == other.m_sampleRate && m_channels == other.m_channels;
++    }
++
++private:
++    int m_sampleFormat;
++    double m_sampleRate;
++    uint32_t m_channels;
++    mutable PlatformDescription m_platformDescription;
++};
++
++} // namespace WebCore
++
++SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::LibavAudioData)
++static bool isType(const WebCore::PlatformAudioData& data) { return data.kind() == WebCore::PlatformAudioData::Kind::LibavAudioData; }
++SPECIALIZE_TYPE_TRAITS_END()
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavCaptureDeviceManager.cpp b/Source/WebCore/platform/mediastream/libav/LibavCaptureDeviceManager.cpp
+new file mode 100644
+index 000000000..6e20b51dc
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/LibavCaptureDeviceManager.cpp
+@@ -0,0 +1,181 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavCaptureDeviceManager.h"
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
++
++#include <wtf/MainThread.h>
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++namespace WebCore {
++
++CaptureDevice::DeviceType captureDeviceType(wkmedia_kind kind)
++{
++    switch (kind) {
++    case WKMEDIA_KIND_CAMERA:
++        return CaptureDevice::DeviceType::Camera;
++    case WKMEDIA_KIND_MICROPHONE:
++        return CaptureDevice::DeviceType::Microphone;
++    case WKMEDIA_KIND_SCREEN:
++        return CaptureDevice::DeviceType::Screen;
++    case WKMEDIA_KIND_WINDOW:
++        return CaptureDevice::DeviceType::Window;
++    case WKMEDIA_KIND_SPEAKER:
++        return CaptureDevice::DeviceType::Speaker;
++    }
++    return CaptureDevice::DeviceType::Unknown;
++}
++
++static uint32_t pluginKinds(OptionSet<CaptureDevice::DeviceType> types)
++{
++    uint32_t kinds = 0;
++    if (types.contains(CaptureDevice::DeviceType::Camera))
++        kinds |= WKMEDIA_KIND_BIT(WKMEDIA_KIND_CAMERA);
++    if (types.contains(CaptureDevice::DeviceType::Microphone))
++        kinds |= WKMEDIA_KIND_BIT(WKMEDIA_KIND_MICROPHONE);
++    if (types.contains(CaptureDevice::DeviceType::Speaker))
++        kinds |= WKMEDIA_KIND_BIT(WKMEDIA_KIND_SPEAKER);
++    if (types.contains(CaptureDevice::DeviceType::Screen))
++        kinds |= WKMEDIA_KIND_BIT(WKMEDIA_KIND_SCREEN);
++    if (types.contains(CaptureDevice::DeviceType::Window))
++        kinds |= WKMEDIA_KIND_BIT(WKMEDIA_KIND_WINDOW);
++    return kinds;
++}
++
++CaptureDevice captureDeviceFromPluginDevice(const LibavMediaPlugins::Device& device)
++{
++    CaptureDevice captureDevice(device.persistentId, captureDeviceType(device.kind), device.name, device.groupId.isNull() ? emptyString() : device.groupId);
++    captureDevice.setEnabled(true);
++    captureDevice.setIsDefault(device.isDefault());
++    return captureDevice;
++}
++
++// Plugins say when devices come and go: WebKit reads them again and tells
++// pages (devicechange).
++static void ensureDevicesChangedHandler()
++{
++    ASSERT(isMainThread());
++    static bool installed;
++    if (installed)
++        return;
++    installed = true;
++    LibavMediaPlugins::singleton().setDevicesChangedHandler([] {
++        RealtimeMediaSourceCenter::singleton().captureDevicesChanged();
++    });
++}
++
++LibavCaptureDeviceManager::LibavCaptureDeviceManager(OptionSet<CaptureDevice::DeviceType> types)
++    : m_types(types)
++{
++    ensureDevicesChangedHandler();
++    RealtimeMediaSourceCenter::singleton().addDevicesChangedObserver(*this);
++}
++
++void LibavCaptureDeviceManager::refresh()
++{
++    // Both lists start again, so neither fills with repeats (what patch 0015
++    // did for GStreamer's speakers).
++    m_devices.clear();
++    m_speakerDevices.clear();
++    for (auto& device : LibavMediaPlugins::singleton().devices(pluginKinds(m_types))) {
++        auto captureDevice = captureDeviceFromPluginDevice(device);
++        if (captureDevice.type() == CaptureDevice::DeviceType::Speaker)
++            m_speakerDevices.append(WTF::move(captureDevice));
++        else
++            m_devices.append(WTF::move(captureDevice));
++    }
++    m_isValid = true;
++}
++
++const Vector<CaptureDevice>& LibavCaptureDeviceManager::captureDevices()
++{
++    if (!m_isValid)
++        refresh();
++    return m_devices;
++}
++
++const Vector<CaptureDevice>& LibavCaptureDeviceManager::speakerDevices()
++{
++    if (!m_isValid)
++        refresh();
++    return m_speakerDevices;
++}
++
++void LibavCaptureDeviceManager::devicesChanged()
++{
++    m_isValid = false;
++}
++
++std::optional<LibavMediaPlugins::Device> LibavCaptureDeviceManager::pluginDevice(const String& persistentId)
++{
++    auto device = LibavMediaPlugins::singleton().device(persistentId);
++    if (!device || !m_types.contains(captureDeviceType(device->kind)))
++        return std::nullopt;
++    return device;
++}
++
++LibavAudioCaptureDeviceManager& LibavAudioCaptureDeviceManager::singleton()
++{
++    static NeverDestroyed<LibavAudioCaptureDeviceManager> manager;
++    return manager;
++}
++
++LibavVideoCaptureDeviceManager& LibavVideoCaptureDeviceManager::singleton()
++{
++    static NeverDestroyed<LibavVideoCaptureDeviceManager> manager;
++    return manager;
++}
++
++LibavDisplayCaptureDeviceManager& LibavDisplayCaptureDeviceManager::singleton()
++{
++    static NeverDestroyed<LibavDisplayCaptureDeviceManager> manager;
++    return manager;
++}
++
++void LibavDisplayCaptureDeviceManager::computeCaptureDevices(CompletionHandler<void()>&& callback)
++{
++    m_devices.clear();
++    auto kinds = WKMEDIA_KIND_BIT(WKMEDIA_KIND_SCREEN) | WKMEDIA_KIND_BIT(WKMEDIA_KIND_WINDOW);
++    for (auto& device : LibavMediaPlugins::singleton().devices(kinds))
++        m_devices.append(captureDeviceFromPluginDevice(device));
++    callback();
++}
++
++std::optional<LibavMediaPlugins::Device> LibavDisplayCaptureDeviceManager::pluginDevice(const String& persistentId)
++{
++    auto device = LibavMediaPlugins::singleton().device(persistentId);
++    if (!device || (device->kind != WKMEDIA_KIND_SCREEN && device->kind != WKMEDIA_KIND_WINDOW))
++        return std::nullopt;
++    return device;
++}
++
++} // namespace WebCore
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavCaptureDeviceManager.h b/Source/WebCore/platform/mediastream/libav/LibavCaptureDeviceManager.h
+new file mode 100644
+index 000000000..8de973e03
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/LibavCaptureDeviceManager.h
+@@ -0,0 +1,119 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
++
++#include <WebCore/CaptureDevice.h>
++#include <WebCore/MediaDeviceHashSalts.h>
++#include <WebCore/CaptureDeviceManager.h>
++#include <WebCore/DisplayCaptureManager.h>
++#include "LibavMediaPlugins.h"
++#include <WebCore/RealtimeMediaSourceCenter.h>
++#include <WebCore/RealtimeMediaSourceFactory.h>
++#include <wtf/NeverDestroyed.h>
++#include <wtf/Noncopyable.h>
++
++namespace WebCore {
++
++// The media plugins' devices as WebKit's capture devices. A device's
++// persistent id is LibavMediaPlugins'; the plugin's default comes first.
++class LibavCaptureDeviceManager : public CaptureDeviceManager, public RealtimeMediaSourceCenterObserver {
++    WTF_MAKE_NONCOPYABLE(LibavCaptureDeviceManager);
++public:
++    const Vector<CaptureDevice>& captureDevices() final;
++    // Speakers (audio outputs), for setSinkId() and enumerateDevices().
++    const Vector<CaptureDevice>& speakerDevices();
++
++    std::optional<LibavMediaPlugins::Device> pluginDevice(const String& persistentId);
++
++    // RealtimeMediaSourceCenterObserver: devices are read again next time.
++    void devicesChanged() final;
++    void deviceWillBeRemoved(const String&) final { }
++
++    // ref() and deref() do nothing: the managers are singletons.
++    void ref() const final { }
++    void deref() const final { }
++
++protected:
++    LibavCaptureDeviceManager(OptionSet<CaptureDevice::DeviceType>);
++
++private:
++    void refresh();
++
++    OptionSet<CaptureDevice::DeviceType> m_types;
++    Vector<CaptureDevice> m_devices;
++    Vector<CaptureDevice> m_speakerDevices;
++    bool m_isValid { false };
++};
++
++class LibavAudioCaptureDeviceManager final : public LibavCaptureDeviceManager {
++    friend class NeverDestroyed<LibavAudioCaptureDeviceManager>;
++public:
++    static LibavAudioCaptureDeviceManager& singleton();
++private:
++    LibavAudioCaptureDeviceManager()
++        : LibavCaptureDeviceManager(OptionSet<CaptureDevice::DeviceType> { CaptureDevice::DeviceType::Microphone, CaptureDevice::DeviceType::Speaker })
++    {
++    }
++};
++
++class LibavVideoCaptureDeviceManager final : public LibavCaptureDeviceManager {
++    friend class NeverDestroyed<LibavVideoCaptureDeviceManager>;
++public:
++    static LibavVideoCaptureDeviceManager& singleton();
++private:
++    LibavVideoCaptureDeviceManager()
++        : LibavCaptureDeviceManager(OptionSet<CaptureDevice::DeviceType> { CaptureDevice::DeviceType::Camera })
++    {
++    }
++};
++
++// Screens and windows to share (getDisplayMedia). Read again each time a
++// page asks, since windows come and go.
++class LibavDisplayCaptureDeviceManager final : public DisplayCaptureManager {
++    friend class NeverDestroyed<LibavDisplayCaptureDeviceManager>;
++public:
++    static LibavDisplayCaptureDeviceManager& singleton();
++
++    const Vector<CaptureDevice>& captureDevices() final { return m_devices; }
++    void computeCaptureDevices(CompletionHandler<void()>&&) final;
++    bool requiresCaptureDevicesEnumeration() const final { return true; }
++
++    std::optional<LibavMediaPlugins::Device> pluginDevice(const String& persistentId);
++
++private:
++    LibavDisplayCaptureDeviceManager() = default;
++    Vector<CaptureDevice> m_devices;
++};
++
++// The WebKit device type for a plugin device kind.
++CaptureDevice::DeviceType captureDeviceType(wkmedia_kind);
++CaptureDevice captureDeviceFromPluginDevice(const LibavMediaPlugins::Device&);
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavMediaPlugins.cpp b/Source/WebCore/platform/mediastream/libav/LibavMediaPlugins.cpp
+new file mode 100644
+index 000000000..b93ac6edb
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/LibavMediaPlugins.cpp
+@@ -0,0 +1,442 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavMediaPlugins.h"
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
++
++#include "LibavMockMediaPlugin.h"
++#include "Logging.h"
++#include <dirent.h>
++#include <dlfcn.h>
++#include <errno.h>
++#include <stdlib.h>
++#include <string.h>
++#include <wtf/MainThread.h>
++#include <wtf/NeverDestroyed.h>
++#include <wtf/StdLibExtras.h>
++#include <wtf/text/CString.h>
++#include <wtf/text/MakeString.h>
++#include <wtf/text/StringBuilder.h>
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++namespace WebCore {
++
++struct LibavMediaPlugins::Plugin {
++    WTF_DEPRECATED_MAKE_STRUCT_FAST_ALLOCATED(Plugin);
++    const wkmedia_plugin* table { nullptr };
++    void* handle { nullptr }; // dlopen()'s; null for built-in plugins
++    void* instance { nullptr };
++    wkmedia_host host { };
++    String name;
++    UTF8CString nameUTF8;
++    String origin;
++    Lock lock; // every call into the instance
++    bool monitoring { false };
++};
++
++static const char* programName()
++{
++#if defined(__GLIBC__)
++    return program_invocation_short_name;
++#else
++    return getprogname();
++#endif
++}
++
++static String envString(const char* name)
++{
++    const char* value = getenv(name);
++    return value && *value ? String::fromUTF8(value) : String();
++}
++
++LibavMediaPlugins& LibavMediaPlugins::singleton()
++{
++    static NeverDestroyed<LibavMediaPlugins> plugins;
++    return plugins;
++}
++
++LibavMediaPlugins::LibavMediaPlugins() = default;
++
++void LibavMediaPlugins::addBuiltinPlugin(const wkmedia_plugin* table)
++{
++    Locker locker { m_lock };
++    m_builtins.append(table);
++}
++
++// The folders to load plugins from: WKMEDIA_PLUGIN_PATH, then the Plugins
++// folder beside each WebKit/GStreamer folder on GST_PLUGIN_PATH_1_0 (see the
++// header). Each folder once, in order.
++static Vector<String> pluginFolders()
++{
++    Vector<String> folders;
++    auto add = [&](const String& folder) {
++        if (!folder.isEmpty() && !folders.contains(folder))
++            folders.append(folder);
++    };
++
++    for (auto& folder : envString(WKMEDIA_PLUGIN_PATH_ENV).split(':'))
++        add(folder);
++
++    static constexpr auto gstreamerFolder = "/WebKit/GStreamer"_s;
++    for (auto& folder : envString("GST_PLUGIN_PATH_1_0").split(':')) {
++        size_t at = folder.reverseFind(gstreamerFolder);
++        if (at == notFound)
++            continue;
++        String rest = folder.substring(at + gstreamerFolder.length());
++        // Nothing after it, or one <cpu>-<os> folder.
++        if (!rest.isEmpty() && (rest[0] != '/' || rest.find('/', 1) != notFound))
++            continue;
++        add(makeString(folder.left(at), "/WebKit/Plugins"_s, rest));
++    }
++    return folders;
++}
++
++void LibavMediaPlugins::loadIfNeeded()
++{
++    {
++        Locker locker { m_lock };
++        if (m_loaded)
++            return;
++        m_loaded = true;
++    }
++
++    if (envString("WKMEDIA_MOCK") == "1"_s)
++        addPlugin(libavMockMediaPlugin(), nullptr, "built-in"_s);
++
++    Vector<const wkmedia_plugin*> builtins;
++    {
++        Locker locker { m_lock };
++        builtins = m_builtins;
++    }
++    for (auto* table : builtins)
++        addPlugin(table, nullptr, "built-in"_s);
++
++    for (auto& folder : pluginFolders())
++        loadFolder(folder);
++}
++
++void LibavMediaPlugins::loadFolder(const String& folder)
++{
++    auto folderUTF8 = makeUTF8CString(folder);
++    DIR* dir = opendir(folderUTF8.legacyCStringPointer());
++    if (!dir)
++        return;
++
++    Vector<String> files;
++    while (struct dirent* entry = readdir(dir)) {
++        String file = String::fromUTF8(entry->d_name);
++        if (file.endsWith(".so"_s))
++            files.append(WTF::move(file));
++    }
++    closedir(dir);
++    // The same order everywhere, whatever the file system's.
++    std::sort(files.begin(), files.end(), [](const String& a, const String& b) {
++        return codePointCompareLessThan(a, b);
++    });
++
++    for (auto& file : files) {
++        String path = makeString(folder, '/', file);
++        void* handle = dlopen(makeUTF8CString(path).legacyCStringPointer(), RTLD_NOW | RTLD_LOCAL);
++        if (!handle) {
++            WTFLogAlways("wkmedia: can't load %s: %s", makeUTF8CString(path).legacyCStringPointer(), dlerror());
++            continue;
++        }
++        auto entry = reinterpret_cast<wkmedia_plugin_entry_func>(dlsym(handle, WKMEDIA_PLUGIN_ENTRY_NAME));
++        const wkmedia_plugin* table = entry ? entry(WKMEDIA_ABI_VERSION) : nullptr;
++        if (!table || !addPlugin(table, handle, path))
++            dlclose(handle);
++    }
++}
++
++// Whether a plugin's table can be used: the same major version, and the
++// functions every plugin must have.
++static bool isUsable(const wkmedia_plugin* table, const String& origin)
++{
++    if (WKMEDIA_ABI_MAJOR_OF(table->abi_version) != WKMEDIA_ABI_MAJOR || table->struct_size < offsetof(wkmedia_plugin, get_audio_mode)) {
++        WTFLogAlways("wkmedia: %s is for another version of WebKit's media plugin interface (%u.%u, not %u.%u); skipped", makeUTF8CString(origin).legacyCStringPointer(),
++            WKMEDIA_ABI_MAJOR_OF(table->abi_version), WKMEDIA_ABI_MINOR_OF(table->abi_version), WKMEDIA_ABI_MAJOR, WKMEDIA_ABI_MINOR);
++        return false;
++    }
++    if (!table->name || !table->create || !table->destroy || !table->enumerate || !table->open || !table->start || !table->stop || !table->close) {
++        WTFLogAlways("wkmedia: %s lacks functions every plugin needs; skipped", makeUTF8CString(origin).legacyCStringPointer());
++        return false;
++    }
++    return true;
++}
++
++// A table field the plugin has (it was built with a header that has it).
++#define PLUGIN_HAS(table, field) ((table)->struct_size >= offsetof(wkmedia_plugin, field) + sizeof((table)->field) && (table)->field)
++
++bool LibavMediaPlugins::addPlugin(const wkmedia_plugin* table, void* handle, const String& origin)
++{
++    if (!isUsable(table, origin))
++        return false;
++
++    String name = String::fromUTF8(table->name);
++    {
++        Locker locker { m_lock };
++        for (auto& plugin : m_plugins) {
++            if (plugin->name == name) {
++                WTFLogAlways("wkmedia: %s: plugin %s is already loaded from %s; skipped", makeUTF8CString(origin).legacyCStringPointer(), table->name, makeUTF8CString(plugin->origin).legacyCStringPointer());
++                return false;
++            }
++        }
++    }
++
++    auto plugin = makeUnique<Plugin>();
++    plugin->table = table;
++    plugin->handle = handle;
++    plugin->name = name;
++    plugin->nameUTF8 = makeUTF8CString(name);
++    plugin->origin = origin;
++    plugin->host.struct_size = sizeof(wkmedia_host);
++    plugin->host.abi_version = WKMEDIA_ABI_VERSION;
++    plugin->host.context = plugin.get();
++    plugin->host.app_name = programName();
++    plugin->host.devices_changed = devicesChangedFromPlugin;
++    plugin->host.log = logFromPlugin;
++
++    plugin->instance = table->create(&plugin->host);
++    if (!plugin->instance) {
++        // Its service isn't here: not an error.
++        return false;
++    }
++    if (PLUGIN_HAS(table, start_monitoring) && PLUGIN_HAS(table, stop_monitoring)) {
++        Locker locker { plugin->lock };
++        plugin->monitoring = !table->start_monitoring(plugin->instance);
++    }
++
++    Locker locker { m_lock };
++    m_plugins.append(WTF::move(plugin));
++    return true;
++}
++
++void LibavMediaPlugins::devicesChangedFromPlugin(void*)
++{
++    callOnMainThread([] {
++        auto& plugins = LibavMediaPlugins::singleton();
++        if (plugins.m_devicesChangedHandler)
++            plugins.m_devicesChangedHandler();
++    });
++}
++
++void LibavMediaPlugins::logFromPlugin(void* context, int level, const char* message)
++{
++    auto* plugin = static_cast<Plugin*>(context);
++    if (level <= WKMEDIA_LOG_WARNING)
++        WTFLogAlways("wkmedia: %s: %s", plugin->nameUTF8.legacyCStringPointer(), message);
++    else
++        LOG(Media, "wkmedia: %s: %s", plugin->nameUTF8.legacyCStringPointer(), message);
++}
++
++void LibavMediaPlugins::setDevicesChangedHandler(Function<void()>&& handler)
++{
++    ASSERT(isMainThread());
++    m_devicesChangedHandler = WTF::move(handler);
++}
++
++static Vector<wkmedia_video_mode> copyVideoModes(const wkmedia_device& device)
++{
++    Vector<wkmedia_video_mode> modes;
++    if (device.video_modes) {
++        for (uint32_t i = 0; i < device.video_mode_count; i++)
++            modes.append(device.video_modes[i]);
++    }
++    return modes;
++}
++
++static Vector<wkmedia_audio_mode> copyAudioModes(const wkmedia_device& device)
++{
++    Vector<wkmedia_audio_mode> modes;
++    if (device.audio_modes) {
++        for (uint32_t i = 0; i < device.audio_mode_count; i++)
++            modes.append(device.audio_modes[i]);
++    }
++    return modes;
++}
++
++Vector<LibavMediaPlugins::Device> LibavMediaPlugins::devices(uint32_t kinds)
++{
++    loadIfNeeded();
++
++    Vector<Plugin*> plugins;
++    {
++        Locker locker { m_lock };
++        for (auto& plugin : m_plugins) {
++            if (plugin->table->kinds & kinds)
++                plugins.append(plugin.get());
++        }
++    }
++
++    Vector<Device> result;
++    Vector<String> seen;
++    for (auto* plugin : plugins) {
++        Vector<Device> mine;
++        {
++            Locker locker { plugin->lock };
++            const wkmedia_device* devices = nullptr;
++            uint32_t count = 0;
++            if (plugin->table->enumerate(plugin->instance, kinds, &devices, &count) || !devices)
++                continue;
++            for (uint32_t i = 0; i < count; i++) {
++                const auto& info = devices[i];
++                if (info.struct_size < offsetof(wkmedia_device, audio_mode_count) + sizeof(info.audio_mode_count) || !info.id)
++                    continue;
++                if (!(WKMEDIA_KIND_BIT(info.kind) & kinds))
++                    continue;
++                Device device;
++                device.pluginDeviceId = String::fromUTF8(info.id);
++                device.persistentId = makeString(plugin->name, ':', device.pluginDeviceId);
++                device.name = info.name ? String::fromUTF8(info.name) : device.pluginDeviceId;
++                device.groupId = info.group_id ? makeString(plugin->name, ':', String::fromUTF8(info.group_id)) : String();
++                device.kind = static_cast<wkmedia_kind>(info.kind);
++                device.flags = info.flags;
++                device.videoModes = copyVideoModes(info);
++                device.audioModes = copyAudioModes(info);
++                device.plugin = plugin;
++                mine.append(WTF::move(device));
++            }
++        }
++        // Defaults first, otherwise in the plugin's order.
++        std::stable_sort(mine.begin(), mine.end(), [](const Device& a, const Device& b) {
++            return a.isDefault() && !b.isDefault();
++        });
++        for (auto& device : mine) {
++            if (seen.contains(device.persistentId))
++                continue;
++            seen.append(device.persistentId);
++            result.append(WTF::move(device));
++        }
++    }
++    return result;
++}
++
++std::optional<LibavMediaPlugins::Device> LibavMediaPlugins::device(const String& persistentId)
++{
++    for (auto& device : devices(WKMEDIA_KINDS_ALL)) {
++        if (device.persistentId == persistentId)
++            return device;
++    }
++    return std::nullopt;
++}
++
++std::optional<LibavMediaPlugins::Device> LibavMediaPlugins::pick(const Device& device)
++{
++    auto* plugin = device.plugin;
++    if (!plugin || !PLUGIN_HAS(plugin->table, pick))
++        return std::nullopt;
++
++    char chosen[512] = { };
++    int result;
++    {
++        Locker locker { plugin->lock };
++        result = plugin->table->pick(plugin->instance, makeUTF8CString(device.pluginDeviceId).legacyCStringPointer(), chosen, sizeof(chosen));
++    }
++    if (result || !chosen[0])
++        return std::nullopt;
++
++    auto id = makeString(plugin->name, ':', String::fromUTF8(chosen));
++    if (auto picked = this->device(id))
++        return picked;
++    // A window the list didn't have (lists may leave windows out): open it
++    // as the picker device's kind.
++    Device picked = device;
++    picked.persistentId = id;
++    picked.pluginDeviceId = String::fromUTF8(chosen);
++    picked.flags &= ~WKMEDIA_DEVICE_SYSTEM_PICKER;
++    return picked;
++}
++
++std::expected<std::unique_ptr<LibavMediaPlugins::Stream>, int> LibavMediaPlugins::open(const Device& device, const wkmedia_open_params& params, const wkmedia_stream_callbacks& callbacks)
++{
++    auto* plugin = device.plugin;
++    if (!plugin)
++        return makeUnexpected(-ENOENT);
++
++    wkmedia_stream* stream = nullptr;
++    int result;
++    {
++        Locker locker { plugin->lock };
++        result = plugin->table->open(plugin->instance, &params, &callbacks, &stream);
++    }
++    if (result || !stream)
++        return makeUnexpected(result ? result : -EIO);
++    return std::unique_ptr<Stream>(new Stream(*plugin, stream));
++}
++
++LibavMediaPlugins::Stream::Stream(Plugin& plugin, wkmedia_stream* stream)
++    : m_plugin(plugin)
++    , m_stream(stream)
++{
++}
++
++LibavMediaPlugins::Stream::~Stream()
++{
++    Locker locker { m_plugin.lock };
++    m_plugin.table->close(m_stream);
++}
++
++int LibavMediaPlugins::Stream::start()
++{
++    Locker locker { m_plugin.lock };
++    return m_plugin.table->start(m_stream);
++}
++
++int LibavMediaPlugins::Stream::stop()
++{
++    Locker locker { m_plugin.lock };
++    return m_plugin.table->stop(m_stream);
++}
++
++std::optional<wkmedia_audio_mode> LibavMediaPlugins::Stream::audioMode()
++{
++    if (!PLUGIN_HAS(m_plugin.table, get_audio_mode))
++        return std::nullopt;
++    wkmedia_audio_mode mode { };
++    Locker locker { m_plugin.lock };
++    if (m_plugin.table->get_audio_mode(m_stream, &mode))
++        return std::nullopt;
++    return mode;
++}
++
++std::optional<int64_t> LibavMediaPlugins::Stream::latencyNanoseconds()
++{
++    if (!PLUGIN_HAS(m_plugin.table, get_latency))
++        return std::nullopt;
++    int64_t latency = 0;
++    Locker locker { m_plugin.lock };
++    if (m_plugin.table->get_latency(m_stream, &latency))
++        return std::nullopt;
++    return latency;
++}
++
++} // namespace WebCore
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavMediaPlugins.h b/Source/WebCore/platform/mediastream/libav/LibavMediaPlugins.h
+new file mode 100644
+index 000000000..226b9b434
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/LibavMediaPlugins.h
+@@ -0,0 +1,128 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
++
++#include "wkmedia-plugin.h"
++#include <expected>
++#include <wtf/Function.h>
++#include <wtf/Lock.h>
++#include <wtf/Noncopyable.h>
++#include <wtf/Vector.h>
++#include <wtf/text/WTFString.h>
++
++namespace WebCore {
++
++// The media plugins (wkmedia-plugin.h) the engine found: system cameras,
++// microphones, screens, windows and speakers from outside the engine, plus
++// the built-in mock plugin when WKMEDIA_MOCK=1.
++//
++// Plugins are loaded from the folders in WKMEDIA_PLUGIN_PATH. Until
++// WebKit.framework sets it, each folder on GST_PLUGIN_PATH_1_0 named
++// .../WebKit/GStreamer[/<cpu>-<os>] (which the framework sets today, one per
++// GNUstep domain) also gives .../WebKit/Plugins[/<cpu>-<os>].
++//
++// A device's persistent id is "<plugin name>:<plugin's device id>".
++class LibavMediaPlugins {
++    WTF_MAKE_NONCOPYABLE(LibavMediaPlugins);
++public:
++    static LibavMediaPlugins& singleton();
++
++    struct Plugin;
++
++    struct Device {
++        String persistentId;
++        String pluginDeviceId;
++        String name;
++        String groupId;
++        wkmedia_kind kind { WKMEDIA_KIND_CAMERA };
++        uint32_t flags { 0 };
++        Vector<wkmedia_video_mode> videoModes;
++        Vector<wkmedia_audio_mode> audioModes;
++        Plugin* plugin { nullptr };
++
++        bool isDefault() const { return flags & WKMEDIA_DEVICE_DEFAULT; }
++    };
++
++    // The devices of the kinds asked for (WKMEDIA_KIND_BIT()s), each plugin's
++    // default first, in plugin load order.
++    Vector<Device> devices(uint32_t kinds);
++    std::optional<Device> device(const String& persistentId);
++    bool hasDevices(uint32_t kinds) { return !devices(kinds).isEmpty(); }
++
++    // Called on the main thread when a plugin says devices came or went.
++    void setDevicesChangedHandler(Function<void()>&&);
++
++    // For a WKMEDIA_DEVICE_SYSTEM_PICKER device: the device the user picked
++    // in the system's picker (blocks until they answer), or nullopt if they
++    // cancelled or the plugin can't.
++    std::optional<Device> pick(const Device&);
++
++    // One open stream on a plugin device. Every call into the plugin is
++    // serialized per plugin instance, as wkmedia-plugin.h promises.
++    class Stream {
++        WTF_MAKE_NONCOPYABLE(Stream);
++        WTF_DEPRECATED_MAKE_FAST_ALLOCATED(Stream);
++    public:
++        ~Stream();
++        int start();
++        int stop();
++        std::optional<wkmedia_audio_mode> audioMode();
++        std::optional<int64_t> latencyNanoseconds();
++    private:
++        friend class LibavMediaPlugins;
++        Stream(Plugin&, wkmedia_stream*);
++        Plugin& m_plugin;
++        wkmedia_stream* m_stream;
++    };
++
++    // Opens a stream; on failure the negative errno the plugin returned.
++    std::expected<std::unique_ptr<Stream>, int> open(const Device&, const wkmedia_open_params&, const wkmedia_stream_callbacks&);
++
++    // Registers a plugin that is part of the engine (the mock). Before the
++    // first devices() call only.
++    void addBuiltinPlugin(const wkmedia_plugin*);
++
++private:
++    friend class NeverDestroyed<LibavMediaPlugins>;
++    LibavMediaPlugins();
++    void loadIfNeeded();
++    void loadFolder(const String&);
++    bool addPlugin(const wkmedia_plugin*, void* handle, const String& origin);
++    static void devicesChangedFromPlugin(void* context);
++    static void logFromPlugin(void* context, int level, const char* message);
++
++    Lock m_lock;
++    bool m_loaded WTF_GUARDED_BY_LOCK(m_lock) { false };
++    Vector<std::unique_ptr<Plugin>> m_plugins WTF_GUARDED_BY_LOCK(m_lock);
++    Vector<const wkmedia_plugin*> m_builtins WTF_GUARDED_BY_LOCK(m_lock);
++    Function<void()> m_devicesChangedHandler;
++};
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavMockMediaPlugin.cpp b/Source/WebCore/platform/mediastream/libav/LibavMockMediaPlugin.cpp
+new file mode 100644
+index 000000000..93ed66844
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/LibavMockMediaPlugin.cpp
+@@ -0,0 +1,433 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavMockMediaPlugin.h"
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
++
++#include <errno.h>
++#include <math.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++#include <wtf/Atomics.h>
++#include <wtf/StdLibExtras.h>
++#include <wtf/Threading.h>
++#include <wtf/Vector.h>
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++namespace WebCore {
++
++namespace {
++
++enum MockDevice { Camera, Microphone, Screen, Speaker };
++
++const wkmedia_video_mode cameraModes[] = {
++    { WKMEDIA_PIXEL_I420, 640, 480, 30, 1 },
++    { WKMEDIA_PIXEL_I420, 1280, 720, 30, 1 },
++    { WKMEDIA_PIXEL_YUYV, 640, 480, 30, 1 },
++};
++const wkmedia_video_mode screenModes[] = {
++    { WKMEDIA_PIXEL_BGRX, 1920, 1080, 0, 1 },
++};
++const wkmedia_audio_mode microphoneModes[] = {
++    { WKMEDIA_SAMPLE_F32, 48000, 1 },
++    { WKMEDIA_SAMPLE_S16, 48000, 2 },
++};
++const wkmedia_audio_mode speakerModes[] = {
++    { WKMEDIA_SAMPLE_F32, 48000, 2 },
++};
++
++const wkmedia_device mockDevices[] = {
++    { sizeof(wkmedia_device), WKMEDIA_KIND_CAMERA, WKMEDIA_DEVICE_DEFAULT | WKMEDIA_DEVICE_FACING_USER, "camera", "Mock Camera", "mock",
++        cameraModes, std::size(cameraModes), nullptr, 0 },
++    { sizeof(wkmedia_device), WKMEDIA_KIND_MICROPHONE, WKMEDIA_DEVICE_DEFAULT, "microphone", "Mock Microphone", "mock",
++        nullptr, 0, microphoneModes, std::size(microphoneModes) },
++    { sizeof(wkmedia_device), WKMEDIA_KIND_SCREEN, WKMEDIA_DEVICE_DEFAULT | WKMEDIA_DEVICE_SYSTEM_CONSENT, "screen", "Mock Screen", nullptr,
++        screenModes, std::size(screenModes), nullptr, 0 },
++    { sizeof(wkmedia_device), WKMEDIA_KIND_SPEAKER, WKMEDIA_DEVICE_DEFAULT, "speaker", "Mock Speaker", "mock",
++        nullptr, 0, speakerModes, std::size(speakerModes) },
++};
++
++struct MockPlugin {
++    const wkmedia_host* host;
++    Vector<wkmedia_device> listed;
++};
++
++int64_t monotonicNanoseconds()
++{
++    struct timespec now;
++    clock_gettime(CLOCK_MONOTONIC, &now);
++    return static_cast<int64_t>(now.tv_sec) * 1000000000 + now.tv_nsec;
++}
++
++void sleepUntil(int64_t nanoseconds)
++{
++    struct timespec until = { static_cast<time_t>(nanoseconds / 1000000000), static_cast<long>(nanoseconds % 1000000000) };
++    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &until, nullptr) == EINTR) { }
++}
++
++}
++
++// The plugin's stream (wkmedia-plugin.h leaves wkmedia_stream to plugins).
++struct MockStream {
++    MockDevice device;
++    wkmedia_stream_callbacks callbacks;
++    wkmedia_video_mode video;
++    wkmedia_audio_mode audio;
++    RefPtr<Thread> thread;
++    Atomic<bool> running { false };
++    uint64_t count { 0 };
++
++    void run();
++    void produceVideo();
++    void produceAudio();
++    void consumeAudio();
++};
++
++} // namespace WebCore
++
++struct wkmedia_stream : WebCore::MockStream { };
++
++namespace WebCore {
++
++// Colour bars moving one bar every second, in the stream's format.
++static void fillVideo(const wkmedia_video_mode& mode, uint64_t frameNumber, Vector<uint8_t>& buffer, wkmedia_video_frame& frame)
++{
++    static const uint8_t bars[8][3] = { // Y, U, V of white, yellow, cyan, green, magenta, red, blue, black
++        { 235, 128, 128 }, { 210, 16, 146 }, { 170, 166, 16 }, { 145, 54, 34 },
++        { 106, 202, 222 }, { 81, 90, 240 }, { 41, 240, 110 }, { 16, 128, 128 } };
++    static const uint8_t rgb[8][3] = { { 255, 255, 255 }, { 255, 255, 0 }, { 0, 255, 255 }, { 0, 255, 0 },
++        { 255, 0, 255 }, { 255, 0, 0 }, { 0, 0, 255 }, { 0, 0, 0 } };
++    uint32_t w = mode.width, h = mode.height;
++    unsigned shift = (frameNumber / (mode.fps_num ? mode.fps_num : 30)) % 8;
++    auto barAt = [&](uint32_t x) { return (x * 8 / w + shift) % 8; };
++
++    frame.struct_size = sizeof(frame);
++    frame.format = mode.format;
++    frame.width = w;
++    frame.height = h;
++    for (auto& fd : frame.dmabuf_fd)
++        fd = -1;
++
++    switch (mode.format) {
++    case WKMEDIA_PIXEL_I420: {
++        size_t ySize = static_cast<size_t>(w) * h, cSize = static_cast<size_t>(w / 2) * (h / 2);
++        buffer.resize(ySize + 2 * cSize);
++        uint8_t* y = buffer.mutableSpan().data();
++        uint8_t* u = y + ySize;
++        uint8_t* v = u + cSize;
++        for (uint32_t row = 0; row < h; row++) {
++            for (uint32_t x = 0; x < w; x++)
++                y[row * w + x] = bars[barAt(x)][0];
++        }
++        for (uint32_t row = 0; row < h / 2; row++) {
++            for (uint32_t x = 0; x < w / 2; x++) {
++                u[row * (w / 2) + x] = bars[barAt(x * 2)][1];
++                v[row * (w / 2) + x] = bars[barAt(x * 2)][2];
++            }
++        }
++        frame.plane_count = 3;
++        frame.data[0] = y;
++        frame.data[1] = u;
++        frame.data[2] = v;
++        frame.stride[0] = w;
++        frame.stride[1] = frame.stride[2] = w / 2;
++        break;
++    }
++    case WKMEDIA_PIXEL_YUYV: {
++        buffer.resize(static_cast<size_t>(w) * h * 2);
++        uint8_t* p = buffer.mutableSpan().data();
++        for (uint32_t row = 0; row < h; row++) {
++            for (uint32_t x = 0; x < w; x += 2) {
++                auto& bar = bars[barAt(x)];
++                uint8_t* q = p + (static_cast<size_t>(row) * w + x) * 2;
++                q[0] = bar[0];
++                q[1] = bar[1];
++                q[2] = bar[0];
++                q[3] = bar[2];
++            }
++        }
++        frame.plane_count = 1;
++        frame.data[0] = p;
++        frame.stride[0] = w * 2;
++        break;
++    }
++    case WKMEDIA_PIXEL_BGRX:
++    default: {
++        buffer.resize(static_cast<size_t>(w) * h * 4);
++        uint8_t* p = buffer.mutableSpan().data();
++        for (uint32_t row = 0; row < h; row++) {
++            for (uint32_t x = 0; x < w; x++) {
++                auto& c = rgb[barAt(x)];
++                uint8_t* q = p + (static_cast<size_t>(row) * w + x) * 4;
++                q[0] = c[2];
++                q[1] = c[1];
++                q[2] = c[0];
++                q[3] = 255;
++            }
++        }
++        frame.format = WKMEDIA_PIXEL_BGRX;
++        frame.plane_count = 1;
++        frame.data[0] = p;
++        frame.stride[0] = w * 4;
++        break;
++    }
++    }
++}
++
++void MockStream::produceVideo()
++{
++    uint32_t fps = video.fps_num ? video.fps_num / (video.fps_den ? video.fps_den : 1) : 30;
++    if (!fps)
++        fps = 30;
++    int64_t interval = 1000000000 / fps;
++    int64_t next = monotonicNanoseconds();
++    Vector<uint8_t> buffer;
++    while (running.load()) {
++        wkmedia_video_frame frame { };
++        fillVideo(video, count++, buffer, frame);
++        frame.timestamp_ns = monotonicNanoseconds();
++        if (device == Camera)
++            frame.flags = WKMEDIA_FRAME_MIRRORED;
++        callbacks.video_frame(callbacks.context, &frame);
++        next += interval;
++        sleepUntil(next);
++    }
++}
++
++void MockStream::produceAudio()
++{
++    // 10 ms blocks of a 440 Hz tone.
++    uint32_t frames = audio.rate / 100;
++    Vector<uint8_t> buffer(static_cast<size_t>(frames) * audio.channels * 4);
++    int64_t next = monotonicNanoseconds();
++    while (running.load()) {
++        for (uint32_t i = 0; i < frames; i++) {
++            double t = static_cast<double>(count + i) / audio.rate;
++            float sample = 0.25f * static_cast<float>(sin(2 * M_PI * 440 * t));
++            for (uint32_t c = 0; c < audio.channels; c++) {
++                size_t at = static_cast<size_t>(i) * audio.channels + c;
++                if (audio.format == WKMEDIA_SAMPLE_S16)
++                    reinterpret_cast<int16_t*>(buffer.mutableSpan().data())[at] = static_cast<int16_t>(sample * 32767);
++                else
++                    reinterpret_cast<float*>(buffer.mutableSpan().data())[at] = sample;
++            }
++        }
++        wkmedia_audio_buffer block { sizeof(wkmedia_audio_buffer), audio.format, audio.rate, audio.channels, frames, buffer.span().data(), monotonicNanoseconds() };
++        callbacks.audio_captured(callbacks.context, &block);
++        count += frames;
++        next += 10000000;
++        sleepUntil(next);
++    }
++}
++
++void MockStream::consumeAudio()
++{
++    uint32_t frames = audio.rate / 100;
++    Vector<float> buffer(static_cast<size_t>(frames) * audio.channels);
++    int64_t next = monotonicNanoseconds();
++    while (running.load()) {
++        count += callbacks.audio_render(callbacks.context, buffer.mutableSpan().data(), frames);
++        next += 10000000;
++        sleepUntil(next);
++    }
++}
++
++void MockStream::run()
++{
++    switch (device) {
++    case Camera:
++    case Screen:
++        produceVideo();
++        break;
++    case Microphone:
++        produceAudio();
++        break;
++    case Speaker:
++        consumeAudio();
++        break;
++    }
++}
++
++static void* mockCreate(const wkmedia_host* host)
++{
++    auto* plugin = new MockPlugin;
++    plugin->host = host;
++    return plugin;
++}
++
++static void mockDestroy(void* plugin)
++{
++    delete static_cast<MockPlugin*>(plugin);
++}
++
++static int mockEnumerate(void* opaque, uint32_t kinds, const wkmedia_device** devices, uint32_t* count)
++{
++    auto* plugin = static_cast<MockPlugin*>(opaque);
++    plugin->listed.clear();
++    for (auto& device : mockDevices) {
++        if (WKMEDIA_KIND_BIT(device.kind) & kinds)
++            plugin->listed.append(device);
++    }
++    *devices = plugin->listed.span().data();
++    *count = plugin->listed.size();
++    return 0;
++}
++
++static int mockOpen(void*, const wkmedia_open_params* params, const wkmedia_stream_callbacks* callbacks, wkmedia_stream** out)
++{
++    if (!params->device_id)
++        return -ENOENT;
++    MockDevice device;
++    if (!strcmp(params->device_id, "camera"))
++        device = Camera;
++    else if (!strcmp(params->device_id, "microphone"))
++        device = Microphone;
++    else if (!strcmp(params->device_id, "screen"))
++        device = Screen;
++    else if (!strcmp(params->device_id, "speaker"))
++        device = Speaker;
++    else
++        return -ENOENT;
++
++    auto* stream = new wkmedia_stream;
++    stream->device = device;
++    stream->callbacks = *callbacks;
++    stream->video = params->video;
++    stream->audio = params->audio;
++
++    switch (device) {
++    case Camera: {
++        // One of its modes, or the first.
++        bool found = false;
++        for (auto& mode : cameraModes) {
++            if (mode.format == params->video.format && mode.width == params->video.width && mode.height == params->video.height) {
++                stream->video = mode;
++                found = true;
++            }
++        }
++        if (!found)
++            stream->video = cameraModes[0];
++        break;
++    }
++    case Screen:
++        // Its own size; scaling isn't something the mock does.
++        stream->video = screenModes[0];
++        stream->video.fps_num = params->video.fps_num ? std::min<uint32_t>(params->video.fps_num, 30) : 30;
++        stream->video.fps_den = 1;
++        break;
++    case Microphone:
++        stream->audio = params->audio.format == WKMEDIA_SAMPLE_S16 ? microphoneModes[1] : microphoneModes[0];
++        break;
++    case Speaker:
++        stream->audio = speakerModes[0];
++        break;
++    }
++    *out = stream;
++    return 0;
++}
++
++static int mockStart(wkmedia_stream* stream)
++{
++    if (stream->running.load())
++        return 0;
++    if (stream->device == Screen) {
++        const char* deny = getenv("WKMEDIA_MOCK_DENY");
++        if (deny && !strcmp(deny, "1")) {
++            stream->callbacks.state_changed(stream->callbacks.context, WKMEDIA_STREAM_DENIED, -EPERM);
++            return 0;
++        }
++    }
++    stream->running.store(true);
++    stream->thread = Thread::create("wkmedia mock"_s, [stream] {
++        stream->run();
++    });
++    if (stream->callbacks.state_changed)
++        stream->callbacks.state_changed(stream->callbacks.context, WKMEDIA_STREAM_RUNNING, 0);
++    return 0;
++}
++
++static int mockStop(wkmedia_stream* stream)
++{
++    stream->running.store(false);
++    if (auto thread = std::exchange(stream->thread, nullptr))
++        thread->waitForCompletion();
++    return 0;
++}
++
++static void mockClose(wkmedia_stream* stream)
++{
++    mockStop(stream);
++    delete stream;
++}
++
++static int mockAudioMode(wkmedia_stream* stream, wkmedia_audio_mode* mode)
++{
++    if (stream->device != Microphone && stream->device != Speaker)
++        return -ENOTSUP;
++    *mode = stream->audio;
++    return 0;
++}
++
++static int mockLatency(wkmedia_stream* stream, int64_t* latency)
++{
++    if (stream->device != Speaker)
++        return -ENOTSUP;
++    *latency = 20000000; // two blocks
++    return 0;
++}
++
++const wkmedia_plugin* libavMockMediaPlugin()
++{
++    static const wkmedia_plugin table = {
++        sizeof(wkmedia_plugin),
++        WKMEDIA_ABI_VERSION,
++        "mock",
++        "Mock camera, microphone, screen and speaker for testing",
++        WKMEDIA_KINDS_ALL,
++        mockCreate,
++        mockDestroy,
++        mockEnumerate,
++        nullptr,
++        nullptr,
++        nullptr,
++        mockOpen,
++        mockStart,
++        mockStop,
++        mockClose,
++        mockAudioMode,
++        mockLatency,
++    };
++    return &table;
++}
++
++} // namespace WebCore
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavMockMediaPlugin.h b/Source/WebCore/platform/mediastream/libav/LibavMockMediaPlugin.h
+new file mode 100644
+index 000000000..70cffac3e
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/LibavMockMediaPlugin.h
+@@ -0,0 +1,49 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
++
++#include "wkmedia-plugin.h"
++
++namespace WebCore {
++
++// A media plugin that is part of the engine, for testing without devices
++// (headless, in CI): with WKMEDIA_MOCK=1 the engine loads it before any
++// other. It goes through the same C interface as real plugins:
++//   "Mock Camera"      I420 640x480 and 1280x720, YUYV 640x480, at 30 fps:
++//                      moving colour bars
++//   "Mock Microphone"  48 kHz: a 440 Hz tone, as float mono or S16 stereo
++//   "Mock Screen"      BGRX 1920x1080 at up to 30 fps, with
++//                      WKMEDIA_DEVICE_SYSTEM_CONSENT; WKMEDIA_MOCK_DENY=1
++//                      makes the "system" refuse it (DENIED)
++//   "Mock Speaker"     48 kHz float stereo: pulls what to play every 10 ms
++//                      and throws it away (nothing is heard)
++const wkmedia_plugin* libavMockMediaPlugin();
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavPluginAudioOutput.cpp b/Source/WebCore/platform/mediastream/libav/LibavPluginAudioOutput.cpp
+new file mode 100644
+index 000000000..dbaf68680
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/LibavPluginAudioOutput.cpp
+@@ -0,0 +1,164 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavPluginAudioOutput.h"
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
++
++#include <string.h>
++#include <wtf/MathExtras.h>
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++namespace WebCore {
++
++static constexpr uint32_t speakerKind = WKMEDIA_KIND_BIT(WKMEDIA_KIND_SPEAKER);
++
++bool LibavPluginAudioOutput::isAvailable()
++{
++    return LibavMediaPlugins::singleton().hasDevices(speakerKind);
++}
++
++LibavPluginAudioOutput::LibavPluginAudioOutput(RenderFunction&& render)
++    : m_render(WTF::move(render))
++{
++}
++
++LibavPluginAudioOutput::~LibavPluginAudioOutput()
++{
++    stop();
++    m_stream = nullptr;
++}
++
++std::unique_ptr<LibavPluginAudioOutput> LibavPluginAudioOutput::create(const String& deviceId, float sampleRate, unsigned channels, RenderFunction&& render)
++{
++    auto& plugins = LibavMediaPlugins::singleton();
++    std::optional<LibavMediaPlugins::Device> device;
++    if (!deviceId.isEmpty()) {
++        device = plugins.device(deviceId);
++        if (device && device->kind != WKMEDIA_KIND_SPEAKER)
++            device = std::nullopt;
++    }
++    if (!device) {
++        auto speakers = plugins.devices(speakerKind);
++        if (speakers.isEmpty())
++            return nullptr;
++        device = WTF::move(speakers[0]);
++    }
++
++    std::unique_ptr<LibavPluginAudioOutput> output(new LibavPluginAudioOutput(WTF::move(render)));
++
++    wkmedia_open_params params { };
++    params.struct_size = sizeof(params);
++    auto id = makeUTF8CString(device->pluginDeviceId);
++    params.device_id = id.legacyCStringPointer();
++    params.audio = { WKMEDIA_SAMPLE_F32, static_cast<uint32_t>(sampleRate), channels };
++
++    wkmedia_stream_callbacks callbacks { };
++    callbacks.struct_size = sizeof(callbacks);
++    callbacks.context = output.get();
++    callbacks.audio_render = renderCallback;
++    callbacks.state_changed = stateChangedCallback;
++
++    auto stream = plugins.open(*device, params, callbacks);
++    if (!stream)
++        return nullptr;
++    output->m_stream = WTF::move(*stream);
++    output->m_mode = output->m_stream->audioMode().value_or(params.audio);
++    // What we render is float in the channels asked for: a plugin that
++    // changed those can't be fed without converting, which this doesn't do
++    // beyond sample formats.
++    if (output->m_mode.rate != params.audio.rate || output->m_mode.channels != channels) {
++        WTFLogAlways("wkmedia: speaker %s plays %u Hz, %u channels, not %u Hz, %u", makeUTF8CString(device->persistentId).legacyCStringPointer(), output->m_mode.rate, output->m_mode.channels, params.audio.rate, channels);
++        return nullptr;
++    }
++    if (output->m_mode.format != WKMEDIA_SAMPLE_F32)
++        output->m_scratch.grow(static_cast<size_t>(output->m_mode.rate) * channels); // a second's worth: more than any block
++    return output;
++}
++
++bool LibavPluginAudioOutput::start()
++{
++    return m_stream && !m_stream->start();
++}
++
++void LibavPluginAudioOutput::stop()
++{
++    if (m_stream)
++        m_stream->stop();
++}
++
++MediaTime LibavPluginAudioOutput::framesRendered() const
++{
++    return m_mode.rate ? MediaTime(m_framesRendered.load(), m_mode.rate) : MediaTime::zeroTime();
++}
++
++MediaTime LibavPluginAudioOutput::latency()
++{
++    auto nanoseconds = m_stream ? m_stream->latencyNanoseconds() : std::nullopt;
++    return nanoseconds ? MediaTime(*nanoseconds, 1000000000) : MediaTime::zeroTime();
++}
++
++uint32_t LibavPluginAudioOutput::renderCallback(void* context, void* data, uint32_t frames)
++{
++    return static_cast<LibavPluginAudioOutput*>(context)->render(data, frames);
++}
++
++// On the plugin's thread.
++uint32_t LibavPluginAudioOutput::render(void* data, uint32_t frames)
++{
++    unsigned channels = m_mode.channels;
++    uint32_t done = 0;
++    if (m_mode.format == WKMEDIA_SAMPLE_F32)
++        done = m_render(static_cast<float*>(data), frames);
++    else {
++        // In blocks that fit the scratch buffer, converted.
++        size_t capacity = channels ? m_scratch.size() / channels : 0;
++        while (done < frames && capacity) {
++            size_t want = std::min<size_t>(frames - done, capacity);
++            size_t got = m_render(m_scratch.mutableSpan().data(), want);
++            for (size_t i = 0; i < got * channels; i++) {
++                float sample = clampTo<float>(m_scratch[i], -1, 1);
++                size_t at = static_cast<size_t>(done) * channels + i;
++                if (m_mode.format == WKMEDIA_SAMPLE_S16)
++                    static_cast<int16_t*>(data)[at] = static_cast<int16_t>(sample * 32767);
++                else
++                    static_cast<int32_t*>(data)[at] = static_cast<int32_t>(sample * 2147483647.0);
++            }
++            done += got;
++            if (got < want)
++                break;
++        }
++    }
++    m_framesRendered += done;
++    return done;
++}
++
++} // namespace WebCore
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavPluginAudioOutput.h b/Source/WebCore/platform/mediastream/libav/LibavPluginAudioOutput.h
+new file mode 100644
+index 000000000..48e26649f
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/LibavPluginAudioOutput.h
+@@ -0,0 +1,83 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
++
++#include "LibavMediaPlugins.h"
++#include <wtf/Function.h>
++#include <wtf/MediaTime.h>
++#include <wtf/Noncopyable.h>
++#include <wtf/Vector.h>
++
++namespace WebCore {
++
++// Sound played through a media plugin's speaker (an audio output a system
++// supplies: on NextBSD, audiod's), for AudioOutputLibav's plugin backend.
++// Pull model, as AudioOutputLibav: the plugin's thread asks for interleaved
++// float frames through render, which must not block.
++class LibavPluginAudioOutput {
++    WTF_MAKE_NONCOPYABLE(LibavPluginAudioOutput);
++    WTF_DEPRECATED_MAKE_FAST_ALLOCATED(LibavPluginAudioOutput);
++public:
++    // Fills `interleaved` with up to `frames` frames; returns how many.
++    using RenderFunction = Function<size_t(float* interleaved, size_t frames)>;
++
++    // Whether any plugin offers a speaker.
++    static bool isAvailable();
++
++    // On the speaker with this persistent id (a setSinkId() id), or the
++    // plugins' default speaker if it's empty or gone. Null if there is none
++    // or it can't be opened.
++    static std::unique_ptr<LibavPluginAudioOutput> create(const String& deviceId, float sampleRate, unsigned channels, RenderFunction&&);
++    ~LibavPluginAudioOutput();
++
++    bool start();
++    void stop();
++
++    float sampleRate() const { return m_mode.rate; }
++    unsigned channels() const { return m_mode.channels; }
++    // Frames handed to the plugin so far, as a time.
++    MediaTime framesRendered() const;
++    // How long until what is rendered now is heard.
++    MediaTime latency();
++
++private:
++    LibavPluginAudioOutput(RenderFunction&&);
++    static uint32_t renderCallback(void*, void*, uint32_t);
++    static void stateChangedCallback(void*, uint32_t, int) { }
++    uint32_t render(void* data, uint32_t frames);
++
++    RenderFunction m_render;
++    std::unique_ptr<LibavMediaPlugins::Stream> m_stream;
++    wkmedia_audio_mode m_mode { };
++    Vector<float> m_scratch; // for a plugin that wants integers
++    std::atomic<uint64_t> m_framesRendered { 0 };
++};
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavVideoCaptureSource.cpp b/Source/WebCore/platform/mediastream/libav/LibavVideoCaptureSource.cpp
+new file mode 100644
+index 000000000..ca40033ad
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/LibavVideoCaptureSource.cpp
+@@ -0,0 +1,435 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavVideoCaptureSource.h"
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
++
++#include "LibavCaptureDeviceManager.h"
++#include "Logging.h"
++#include "VideoFrameLibav.h"
++#include <errno.h>
++#include <time.h>
++#include <wtf/MainThread.h>
++#include <wtf/MonotonicTime.h>
++#include <wtf/NeverDestroyed.h>
++#include <wtf/text/MakeString.h>
++
++extern "C" {
++#include <libavutil/frame.h>
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++namespace WebCore {
++
++class LibavVideoCaptureSourceFactory final : public VideoCaptureFactory {
++public:
++    CaptureSourceOrError createVideoCaptureSource(const CaptureDevice& device, MediaDeviceHashSalts&& hashSalts, const MediaConstraints* constraints, std::optional<PageIdentifier> pageIdentifier) final
++    {
++        auto pluginDevice = LibavVideoCaptureDeviceManager::singleton().pluginDevice(device.persistentId());
++        if (!pluginDevice)
++            return CaptureSourceOrError({ makeString("No camera "_s, device.persistentId()), MediaAccessDenialReason::HardwareError });
++        return LibavVideoCaptureSource::create(device, WTF::move(*pluginDevice), WTF::move(hashSalts), constraints, pageIdentifier);
++    }
++
++private:
++    CaptureDeviceManager& videoCaptureDeviceManager() final { return LibavVideoCaptureDeviceManager::singleton(); }
++};
++
++class LibavDisplayCaptureSourceFactory final : public DisplayCaptureFactory {
++public:
++    CaptureSourceOrError createDisplayCaptureSource(const CaptureDevice& device, MediaDeviceHashSalts&& hashSalts, const MediaConstraints* constraints, std::optional<PageIdentifier> pageIdentifier) final
++    {
++        auto pluginDevice = LibavDisplayCaptureDeviceManager::singleton().pluginDevice(device.persistentId());
++        if (!pluginDevice)
++            return CaptureSourceOrError({ makeString("No screen or window "_s, device.persistentId()), MediaAccessDenialReason::HardwareError });
++        // "What the user picks in the system's picker": ask now.
++        if (pluginDevice->flags & WKMEDIA_DEVICE_SYSTEM_PICKER) {
++            auto picked = LibavMediaPlugins::singleton().pick(*pluginDevice);
++            if (!picked)
++                return CaptureSourceOrError({ { }, MediaAccessDenialReason::PermissionDenied });
++            pluginDevice = WTF::move(picked);
++        }
++        return LibavVideoCaptureSource::create(device, WTF::move(*pluginDevice), WTF::move(hashSalts), constraints, pageIdentifier);
++    }
++
++private:
++    DisplayCaptureManager& displayCaptureDeviceManager() final { return LibavDisplayCaptureDeviceManager::singleton(); }
++};
++
++VideoCaptureFactory& LibavVideoCaptureSource::factory()
++{
++    static NeverDestroyed<LibavVideoCaptureSourceFactory> factory;
++    return factory.get();
++}
++
++DisplayCaptureFactory& LibavVideoCaptureSource::displayFactory()
++{
++    static NeverDestroyed<LibavDisplayCaptureSourceFactory> factory;
++    return factory.get();
++}
++
++CaptureSourceOrError LibavVideoCaptureSource::create(const CaptureDevice& device, LibavMediaPlugins::Device&& pluginDevice, MediaDeviceHashSalts&& hashSalts, const MediaConstraints* constraints, std::optional<PageIdentifier> pageIdentifier)
++{
++    auto source = adoptRef(*new LibavVideoCaptureSource(device, WTF::move(pluginDevice), WTF::move(hashSalts), pageIdentifier));
++    if (constraints) {
++        if (auto result = source->applyConstraints(*constraints))
++            return CaptureSourceOrError(CaptureSourceError { result->invalidConstraint });
++    }
++    return CaptureSourceOrError(WTF::move(source));
++}
++
++LibavVideoCaptureSource::LibavVideoCaptureSource(const CaptureDevice& device, LibavMediaPlugins::Device&& pluginDevice, MediaDeviceHashSalts&& hashSalts, std::optional<PageIdentifier> pageIdentifier)
++    : RealtimeVideoCaptureSource(device, WTF::move(hashSalts), pageIdentifier)
++    , m_device(WTF::move(pluginDevice))
++    , m_deviceType(captureDeviceType(m_device.kind))
++{
++    // A screen's own size until the first frame says otherwise.
++    if (isDisplay() && !m_device.videoModes.isEmpty())
++        setIntrinsicSize({ static_cast<int>(m_device.videoModes[0].width), static_cast<int>(m_device.videoModes[0].height) }, false);
++}
++
++LibavVideoCaptureSource::~LibavVideoCaptureSource()
++{
++    closeStream();
++}
++
++static double modeFrameRate(const wkmedia_video_mode& mode)
++{
++    return mode.fps_num && mode.fps_den ? static_cast<double>(mode.fps_num) / mode.fps_den : 0;
++}
++
++void LibavVideoCaptureSource::generatePresets()
++{
++    Vector<VideoPreset> presets;
++    if (isDisplay()) {
++        // Any size (the plugin scales, or WebKit does), up to 60 fps.
++        for (auto& mode : m_device.videoModes)
++            presets.append(VideoPreset { { IntSize(mode.width, mode.height), { { 1, 60 } } } });
++        if (presets.isEmpty()) {
++            for (auto& size : standardVideoSizes())
++                presets.append(VideoPreset { { size, { { 1, 60 } } } });
++        }
++        setSupportedPresets(WTF::move(presets));
++        return;
++    }
++
++    // One preset a size, with every rate the camera has at that size.
++    Vector<VideoPresetData> sizes;
++    for (auto& mode : m_device.videoModes) {
++        if (!mode.width || !mode.height || (LibavVideoFrameConverter::avPixelFormat(mode.format) < 0 && mode.format != WKMEDIA_PIXEL_MJPEG))
++            continue;
++        IntSize size(mode.width, mode.height);
++        double rate = modeFrameRate(mode);
++        FrameRateRange range = rate ? FrameRateRange { rate, rate } : FrameRateRange { 1, 30 };
++        size_t index = sizes.findIf([&](auto& data) { return data.size == size; });
++        if (index == notFound) {
++            sizes.append({ size, { range } });
++            continue;
++        }
++        auto& ranges = sizes[index].frameRateRanges;
++        if (!ranges.containsIf([&](auto& r) { return r.minimum == range.minimum && r.maximum == range.maximum; }))
++            ranges.append(range);
++    }
++    setSupportedPresets(WTF::move(sizes));
++}
++
++void LibavVideoCaptureSource::applyFrameRateAndZoomWithPreset(double, double, std::optional<VideoPreset>&& preset)
++{
++    if (preset)
++        setIntrinsicSize(preset->size());
++}
++
++// For a camera: of its modes at the size chosen, the one whose rate is
++// nearest above the rate asked for (else the fastest), raw before MJPEG at the
++// same rate. For a screen or window: the size and rate asked for.
++wkmedia_video_mode LibavVideoCaptureSource::modeToOpen() const
++{
++    auto wantedSize = size().isEmpty() ? intrinsicSize() : size();
++    double wantedRate = frameRate();
++
++    if (isDisplay()) {
++        uint32_t fps = wantedRate > 0 ? static_cast<uint32_t>(wantedRate + 0.5) : 0;
++        return { WKMEDIA_PIXEL_NONE, static_cast<uint32_t>(std::max(0, wantedSize.width())), static_cast<uint32_t>(std::max(0, wantedSize.height())), fps, 1 };
++    }
++
++    const wkmedia_video_mode* best = nullptr;
++    auto better = [&](const wkmedia_video_mode& a, const wkmedia_video_mode& b) {
++        double ra = modeFrameRate(a), rb = modeFrameRate(b);
++        bool aEnough = !wantedRate || ra >= wantedRate - 0.5, bEnough = !wantedRate || rb >= wantedRate - 0.5;
++        if (aEnough != bEnough)
++            return aEnough;
++        if (ra != rb)
++            return aEnough ? ra < rb : ra > rb;
++        return a.format != WKMEDIA_PIXEL_MJPEG && b.format == WKMEDIA_PIXEL_MJPEG;
++    };
++    for (auto& mode : m_device.videoModes) {
++        if (static_cast<int>(mode.width) != wantedSize.width() || static_cast<int>(mode.height) != wantedSize.height())
++            continue;
++        if (!best || better(mode, *best))
++            best = &mode;
++    }
++    if (best)
++        return *best;
++    if (!m_device.videoModes.isEmpty())
++        return m_device.videoModes[0];
++    return { WKMEDIA_PIXEL_NONE, 0, 0, 0, 1 };
++}
++
++bool LibavVideoCaptureSource::openStream()
++{
++    closeStream();
++
++    wkmedia_open_params params { };
++    params.struct_size = sizeof(params);
++    auto id = makeUTF8CString(m_device.pluginDeviceId);
++    params.device_id = id.legacyCStringPointer();
++    params.video = modeToOpen();
++    if (isDisplay())
++        params.flags |= WKMEDIA_OPEN_SHOW_CURSOR;
++
++    wkmedia_stream_callbacks callbacks { };
++    callbacks.struct_size = sizeof(callbacks);
++    callbacks.context = this;
++    callbacks.video_frame = videoFrameCallback;
++    callbacks.state_changed = stateChangedCallback;
++
++    m_converter = makeUnique<LibavVideoFrameConverter>();
++    auto stream = LibavMediaPlugins::singleton().open(m_device, params, callbacks);
++    if (!stream) {
++        WTFLogAlways("wkmedia: can't open %s: %s", makeUTF8CString(m_device.persistentId).legacyCStringPointer(), strerror(-stream.error()));
++        m_converter = nullptr;
++        return false;
++    }
++    m_stream = WTF::move(*stream);
++    if (int error = m_stream->start()) {
++        WTFLogAlways("wkmedia: can't start %s: %s", makeUTF8CString(m_device.persistentId).legacyCStringPointer(), strerror(-error));
++        closeStream();
++        return false;
++    }
++    return true;
++}
++
++void LibavVideoCaptureSource::closeStream()
++{
++    // Closing waits for the plugin's callbacks: none come after it.
++    m_stream = nullptr;
++    m_converter = nullptr;
++    Locker locker { m_sizeLock };
++    m_lastFrameSize = { };
++}
++
++void LibavVideoCaptureSource::startProducingData()
++{
++    if (!openStream())
++        captureFailed();
++}
++
++void LibavVideoCaptureSource::stopProducingData()
++{
++    closeStream();
++}
++
++void LibavVideoCaptureSource::settingsDidChange(OptionSet<RealtimeMediaSourceSettings::Flag> settings)
++{
++    if (!settings.containsAny({ RealtimeMediaSourceSettings::Flag::Width, RealtimeMediaSourceSettings::Flag::Height, RealtimeMediaSourceSettings::Flag::FrameRate }))
++        return;
++    if (isDisplay() && settings.containsAny({ RealtimeMediaSourceSettings::Flag::Width, RealtimeMediaSourceSettings::Flag::Height }))
++        ensureIntrinsicSizeMaintainsAspectRatio();
++    m_currentSettings = std::nullopt;
++    // Another mode: open the stream again in it.
++    if (m_stream && !openStream())
++        captureFailed();
++}
++
++void LibavVideoCaptureSource::videoFrameCallback(void* context, const wkmedia_video_frame* frame)
++{
++    if (frame && frame->struct_size >= offsetof(wkmedia_video_frame, flags) + sizeof(frame->flags))
++        static_cast<LibavVideoCaptureSource*>(context)->videoFrameAvailable(*frame);
++}
++
++void LibavVideoCaptureSource::stateChangedCallback(void* context, uint32_t state, int error)
++{
++    static_cast<LibavVideoCaptureSource*>(context)->streamStateChanged(state, error);
++}
++
++static VideoFrame::Rotation rotationFromDegrees(uint32_t degrees)
++{
++    switch (degrees) {
++    case 90:
++        return VideoFrame::Rotation::Right;
++    case 180:
++        return VideoFrame::Rotation::UpsideDown;
++    case 270:
++        return VideoFrame::Rotation::Left;
++    default:
++        return VideoFrame::Rotation::None;
++    }
++}
++
++static int64_t monotonicNanosecondsNow()
++{
++    struct timespec now;
++    clock_gettime(CLOCK_MONOTONIC, &now);
++    return static_cast<int64_t>(now.tv_sec) * 1000000000 + now.tv_nsec;
++}
++
++// On the plugin's thread.
++void LibavVideoCaptureSource::videoFrameAvailable(const wkmedia_video_frame& frame)
++{
++    if (!isProducingData() || muted() || !m_converter)
++        return;
++
++    AVFrame* avFrame = m_converter->convert(frame);
++    if (!avFrame)
++        return;
++
++    // When it was captured, on WebKit's monotonic clock.
++    auto now = MonotonicTime::now();
++    Seconds age;
++    if (frame.timestamp_ns > 0) {
++        int64_t ageNanoseconds = monotonicNanosecondsNow() - frame.timestamp_ns;
++        if (ageNanoseconds > 0)
++            age = Seconds::fromNanoseconds(ageNanoseconds);
++    }
++    auto captureTime = now - age;
++    auto presentationTime = MediaTime::createWithDouble(captureTime.secondsSinceEpoch().value());
++
++    IntSize frameSize(avFrame->width, avFrame->height);
++    bool sizeChanged;
++    {
++        Locker locker { m_sizeLock };
++        sizeChanged = m_lastFrameSize != frameSize;
++        m_lastFrameSize = frameSize;
++    }
++    if (sizeChanged) {
++        callOnMainThread([weakThis = ThreadSafeWeakPtr { *this }, frameSize] {
++            if (RefPtr protectedThis = weakThis.get()) {
++                // A screen's size is what its frames have (a display can
++                // change resolution mid-share).
++                if (protectedThis->isDisplay() || protectedThis->intrinsicSize().isEmpty())
++                    protectedThis->setIntrinsicSize(frameSize);
++            }
++        });
++    }
++
++    auto videoFrame = VideoFrameLibav::create(avFrame, presentationTime, rotationFromDegrees(frame.rotation), frame.flags & WKMEDIA_FRAME_MIRRORED);
++    av_frame_free(&avFrame);
++
++    VideoFrameTimeMetadata metadata;
++    metadata.captureTime = captureTime.secondsSinceEpoch();
++    dispatchVideoFrameToObservers(videoFrame.get(), metadata);
++}
++
++void LibavVideoCaptureSource::streamStateChanged(uint32_t state, int error)
++{
++    if (state == WKMEDIA_STREAM_RUNNING)
++        return;
++    callOnMainThread([weakThis = ThreadSafeWeakPtr { *this }, state, error] {
++        RefPtr protectedThis = weakThis.get();
++        if (!protectedThis)
++            return;
++        switch (state) {
++        case WKMEDIA_STREAM_STOPPED:
++            // The user stopped sharing in the system's own UI.
++            protectedThis->closeStream();
++            protectedThis->end();
++            break;
++        case WKMEDIA_STREAM_DENIED:
++        case WKMEDIA_STREAM_FAILED:
++        default:
++            WTFLogAlways("wkmedia: %s %s (%s)", makeUTF8CString(protectedThis->m_device.persistentId).legacyCStringPointer(),
++                state == WKMEDIA_STREAM_DENIED ? "was refused" : "failed", strerror(error < 0 ? -error : error));
++            protectedThis->closeStream();
++            protectedThis->captureFailed();
++            break;
++        }
++    });
++}
++
++const RealtimeMediaSourceCapabilities& LibavVideoCaptureSource::capabilities()
++{
++    if (!m_capabilities) {
++        RealtimeMediaSourceCapabilities capabilities(settings().supportedConstraints());
++        capabilities.setDeviceId(hashedId());
++        updateCapabilities(capabilities);
++        if (!isDisplay()) {
++            if (m_device.flags & WKMEDIA_DEVICE_FACING_USER)
++                capabilities.addFacingMode(VideoFacingMode::User);
++            else if (m_device.flags & WKMEDIA_DEVICE_FACING_ENVIRONMENT)
++                capabilities.addFacingMode(VideoFacingMode::Environment);
++            else
++                capabilities.addFacingMode(VideoFacingMode::Unknown);
++        }
++        m_capabilities = WTF::move(capabilities);
++    }
++    return *m_capabilities;
++}
++
++const RealtimeMediaSourceSettings& LibavVideoCaptureSource::settings()
++{
++    if (!m_currentSettings) {
++        RealtimeMediaSourceSettings settings;
++        settings.setDeviceId(hashedId());
++        RealtimeMediaSourceSupportedConstraints supportedConstraints;
++        supportedConstraints.setSupportsDeviceId(true);
++        supportedConstraints.setSupportsWidth(true);
++        supportedConstraints.setSupportsHeight(true);
++        supportedConstraints.setSupportsAspectRatio(true);
++        supportedConstraints.setSupportsFrameRate(true);
++        if (!isDisplay())
++            supportedConstraints.setSupportsFacingMode(true);
++        else
++            supportedConstraints.setSupportsDisplaySurface(true);
++        settings.setSupportedConstraints(supportedConstraints);
++        if (isDisplay())
++            settings.setDisplaySurface(m_deviceType == CaptureDevice::DeviceType::Window ? DisplaySurfaceType::Window : DisplaySurfaceType::Monitor);
++        m_currentSettings = WTF::move(settings);
++    }
++    auto currentSize = size();
++    if (currentSize.isEmpty())
++        currentSize = intrinsicSize();
++    m_currentSettings->setWidth(currentSize.width());
++    m_currentSettings->setHeight(currentSize.height());
++    m_currentSettings->setFrameRate(frameRate());
++    if (!isDisplay())
++        m_currentSettings->setFacingMode(facingMode());
++    return *m_currentSettings;
++}
++
++void LibavVideoCaptureSource::configurationChanged()
++{
++    m_currentSettings = std::nullopt;
++    m_capabilities = std::nullopt;
++    RealtimeMediaSource::configurationChanged();
++}
++
++} // namespace WebCore
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavVideoCaptureSource.h b/Source/WebCore/platform/mediastream/libav/LibavVideoCaptureSource.h
+new file mode 100644
+index 000000000..9a7b24838
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/LibavVideoCaptureSource.h
+@@ -0,0 +1,94 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
++
++#include <WebCore/CaptureDevice.h>
++#include <WebCore/MediaDeviceHashSalts.h>
++#include "LibavMediaPlugins.h"
++#include "LibavVideoFrameConverter.h"
++#include <WebCore/RealtimeMediaSourceFactory.h>
++#include <WebCore/RealtimeVideoCaptureSource.h>
++#include <wtf/Lock.h>
++
++namespace WebCore {
++
++// A camera, screen or window from a media plugin, as a WebKit video source.
++// Frames arrive on the plugin's thread, become VideoFrameLibav (MJPEG
++// decoded) and go to the source's observers from there.
++class LibavVideoCaptureSource final : public RealtimeVideoCaptureSource {
++public:
++    static CaptureSourceOrError create(const CaptureDevice&, LibavMediaPlugins::Device&&, MediaDeviceHashSalts&&, const MediaConstraints*, std::optional<PageIdentifier>);
++
++    WEBCORE_EXPORT static VideoCaptureFactory& factory();
++    WEBCORE_EXPORT static DisplayCaptureFactory& displayFactory();
++
++    ~LibavVideoCaptureSource();
++
++    const RealtimeMediaSourceCapabilities& capabilities() final;
++    const RealtimeMediaSourceSettings& settings() final;
++    void configurationChanged() final;
++
++private:
++    LibavVideoCaptureSource(const CaptureDevice&, LibavMediaPlugins::Device&&, MediaDeviceHashSalts&&, std::optional<PageIdentifier>);
++
++    bool isCaptureSource() const final { return true; }
++    CaptureDevice::DeviceType deviceType() const final { return m_deviceType; }
++    bool isDisplay() const { return CaptureDevice::isVideoScreenShare(m_deviceType); }
++
++    void startProducingData() final;
++    void stopProducingData() final;
++    // A screen or window is asked for at the size the page wants (a plugin
++    // may scale, as WindowServer does); a camera runs one of its own modes.
++    bool canResizeVideoFrames() const final { return isDisplay(); }
++    void generatePresets() final;
++    void applyFrameRateAndZoomWithPreset(double, double, std::optional<VideoPreset>&&) final;
++    void settingsDidChange(OptionSet<RealtimeMediaSourceSettings::Flag>) final;
++
++    bool openStream();
++    void closeStream();
++    wkmedia_video_mode modeToOpen() const;
++
++    // From the plugin's thread.
++    static void videoFrameCallback(void*, const wkmedia_video_frame*);
++    static void stateChangedCallback(void*, uint32_t, int);
++    void videoFrameAvailable(const wkmedia_video_frame&);
++    void streamStateChanged(uint32_t state, int error);
++
++    LibavMediaPlugins::Device m_device;
++    CaptureDevice::DeviceType m_deviceType;
++    std::unique_ptr<LibavMediaPlugins::Stream> m_stream;
++    std::unique_ptr<LibavVideoFrameConverter> m_converter;
++    Lock m_sizeLock;
++    IntSize m_lastFrameSize WTF_GUARDED_BY_LOCK(m_sizeLock);
++    std::optional<RealtimeMediaSourceCapabilities> m_capabilities;
++    std::optional<RealtimeMediaSourceSettings> m_currentSettings;
++};
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavVideoFrameConverter.cpp b/Source/WebCore/platform/mediastream/libav/LibavVideoFrameConverter.cpp
+new file mode 100644
+index 000000000..6bf1e1dd6
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/LibavVideoFrameConverter.cpp
+@@ -0,0 +1,215 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavVideoFrameConverter.h"
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
++
++#include <string.h>
++#include <sys/mman.h>
++#include <unistd.h>
++#include <wtf/StdLibExtras.h>
++
++extern "C" {
++#include <libavcodec/avcodec.h>
++#include <libavutil/frame.h>
++#include <libavutil/imgutils.h>
++#include <libavutil/pixdesc.h>
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++namespace WebCore {
++
++LibavVideoFrameConverter::~LibavVideoFrameConverter()
++{
++    avcodec_free_context(&m_mjpegDecoder);
++    av_packet_free(&m_packet);
++}
++
++int LibavVideoFrameConverter::avPixelFormat(uint32_t format)
++{
++    switch (format) {
++    case WKMEDIA_PIXEL_BGRX:
++        return AV_PIX_FMT_BGR0;
++    case WKMEDIA_PIXEL_BGRA:
++        return AV_PIX_FMT_BGRA;
++    case WKMEDIA_PIXEL_RGBX:
++        return AV_PIX_FMT_RGB0;
++    case WKMEDIA_PIXEL_RGBA:
++        return AV_PIX_FMT_RGBA;
++    case WKMEDIA_PIXEL_I420:
++        return AV_PIX_FMT_YUV420P;
++    case WKMEDIA_PIXEL_NV12:
++        return AV_PIX_FMT_NV12;
++    case WKMEDIA_PIXEL_YUYV:
++        return AV_PIX_FMT_YUYV422;
++    case WKMEDIA_PIXEL_UYVY:
++        return AV_PIX_FMT_UYVY422;
++    case WKMEDIA_PIXEL_GRAY8:
++        return AV_PIX_FMT_GRAY8;
++    default:
++        return AV_PIX_FMT_NONE;
++    }
++}
++
++AVFrame* LibavVideoFrameConverter::convert(const wkmedia_video_frame& frame)
++{
++    if (!frame.width || !frame.height)
++        return nullptr;
++    if (frame.format == WKMEDIA_PIXEL_MJPEG)
++        return decodeMJPEG(frame);
++    return copyRaw(frame);
++}
++
++// A frame only in DMA-BUFs: mapped for reading while it's copied. Only
++// linear buffers (no modifier, or DRM_FORMAT_MOD_LINEAR, 0) can be read so.
++namespace {
++struct MappedPlanes {
++    WTF_MAKE_NONCOPYABLE(MappedPlanes);
++public:
++    MappedPlanes() = default;
++    ~MappedPlanes()
++    {
++        for (unsigned i = 0; i < 4; i++) {
++            if (maps[i] && maps[i] != MAP_FAILED)
++                munmap(maps[i], sizes[i]);
++        }
++    }
++    void* maps[4] { };
++    size_t sizes[4] { };
++    const uint8_t* data[4] { };
++};
++}
++
++static constexpr uint64_t drmFormatModInvalid = 0x00ffffffffffffffULL;
++
++AVFrame* LibavVideoFrameConverter::copyRaw(const wkmedia_video_frame& frame)
++{
++    auto format = static_cast<AVPixelFormat>(avPixelFormat(frame.format));
++    const AVPixFmtDescriptor* descriptor = av_pix_fmt_desc_get(format);
++    if (format == AV_PIX_FMT_NONE || !descriptor)
++        return nullptr;
++    int planes = av_pix_fmt_count_planes(format);
++    if (planes <= 0 || planes > 4)
++        return nullptr;
++
++    int linesizes[4] = { };
++    if (av_image_fill_linesizes(linesizes, format, frame.width) < 0)
++        return nullptr;
++
++    MappedPlanes mapped;
++    const uint8_t* source[4] = { };
++    int sourceStrides[4] = { };
++    for (int i = 0; i < planes; i++) {
++        sourceStrides[i] = frame.stride[i] ? frame.stride[i] : linesizes[i];
++        int rows = frame.height;
++        if (i == 1 || i == 2)
++            rows = AV_CEIL_RSHIFT(static_cast<int>(frame.height), descriptor->log2_chroma_h);
++        if (i < static_cast<int>(frame.plane_count) && frame.data[i])
++            source[i] = frame.data[i];
++        else if (i < static_cast<int>(frame.plane_count) && frame.dmabuf_fd[i] >= 0) {
++            if (frame.dmabuf_modifier && frame.dmabuf_modifier != drmFormatModInvalid)
++                return nullptr;
++            size_t size = static_cast<size_t>(frame.dmabuf_offset[i]) + static_cast<size_t>(sourceStrides[i]) * rows;
++            void* map = mmap(nullptr, size, PROT_READ, MAP_SHARED, frame.dmabuf_fd[i], 0);
++            if (map == MAP_FAILED)
++                return nullptr;
++            mapped.maps[i] = map;
++            mapped.sizes[i] = size;
++            source[i] = static_cast<const uint8_t*>(map) + frame.dmabuf_offset[i];
++        } else if (i > 0 && source[0] && frame.plane_count == 1) {
++            // Planes packed after the first, at the usual offsets.
++            const uint8_t* previous = source[i - 1];
++            int previousRows = (i - 1 == 1 || i - 1 == 2) ? AV_CEIL_RSHIFT(static_cast<int>(frame.height), descriptor->log2_chroma_h) : frame.height;
++            source[i] = previous + static_cast<size_t>(sourceStrides[i - 1]) * previousRows;
++            if (!frame.stride[i])
++                sourceStrides[i] = linesizes[i];
++        } else
++            return nullptr;
++    }
++
++    AVFrame* out = av_frame_alloc();
++    if (!out)
++        return nullptr;
++    out->format = format;
++    out->width = frame.width;
++    out->height = frame.height;
++    if (av_frame_get_buffer(out, 0) < 0) {
++        av_frame_free(&out);
++        return nullptr;
++    }
++    av_image_copy2(out->data, out->linesize, const_cast<uint8_t**>(source), sourceStrides, format, frame.width, frame.height);
++    return out;
++}
++
++AVFrame* LibavVideoFrameConverter::decodeMJPEG(const wkmedia_video_frame& frame)
++{
++    if (!frame.data[0] || !frame.size)
++        return nullptr;
++
++    if (!m_mjpegDecoder) {
++        const AVCodec* codec = avcodec_find_decoder(AV_CODEC_ID_MJPEG);
++        if (!codec)
++            return nullptr;
++        m_mjpegDecoder = avcodec_alloc_context3(codec);
++        if (!m_mjpegDecoder)
++            return nullptr;
++        // A camera's frames are separate pictures: no frame threading delay.
++        m_mjpegDecoder->thread_count = 1;
++        if (avcodec_open2(m_mjpegDecoder, codec, nullptr) < 0) {
++            avcodec_free_context(&m_mjpegDecoder);
++            return nullptr;
++        }
++        m_packet = av_packet_alloc();
++    }
++    if (!m_packet)
++        return nullptr;
++
++    // The decoder reads a little past the end: give it padded memory.
++    if (av_new_packet(m_packet, frame.size) < 0)
++        return nullptr;
++    memcpy(m_packet->data, frame.data[0], frame.size);
++    int result = avcodec_send_packet(m_mjpegDecoder, m_packet);
++    av_packet_unref(m_packet);
++    if (result < 0)
++        return nullptr;
++
++    AVFrame* out = av_frame_alloc();
++    if (!out)
++        return nullptr;
++    if (avcodec_receive_frame(m_mjpegDecoder, out) < 0) {
++        av_frame_free(&out);
++        return nullptr;
++    }
++    return out;
++}
++
++} // namespace WebCore
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavVideoFrameConverter.h b/Source/WebCore/platform/mediastream/libav/LibavVideoFrameConverter.h
+new file mode 100644
+index 000000000..98e6ef1ae
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/LibavVideoFrameConverter.h
+@@ -0,0 +1,67 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
++
++#include "wkmedia-plugin.h"
++#include <wtf/Noncopyable.h>
++
++struct AVCodecContext;
++struct AVFrame;
++struct AVPacket;
++
++namespace WebCore {
++
++// Turns a plugin's video frames into AVFrames for VideoFrameLibav: raw
++// frames are copied out of the plugin's memory (or a linear DMA-BUF, mapped
++// for the copy) in their own pixel format; MJPEG frames are decoded with
++// libavcodec's MJPEG decoder. One per stream, used on the plugin's thread.
++class LibavVideoFrameConverter {
++    WTF_MAKE_NONCOPYABLE(LibavVideoFrameConverter);
++    WTF_DEPRECATED_MAKE_FAST_ALLOCATED(LibavVideoFrameConverter);
++public:
++    LibavVideoFrameConverter() = default;
++    ~LibavVideoFrameConverter();
++
++    // A new AVFrame the caller frees (av_frame_free), or null if the frame
++    // can't be read.
++    AVFrame* convert(const wkmedia_video_frame&);
++
++    // The AVPixelFormat for a raw wkmedia_pixel_format, or -1 (AV_PIX_FMT_NONE).
++    static int avPixelFormat(uint32_t wkmediaPixelFormat);
++
++private:
++    AVFrame* copyRaw(const wkmedia_video_frame&);
++    AVFrame* decodeMJPEG(const wkmedia_video_frame&);
++
++    AVCodecContext* m_mjpegDecoder { nullptr };
++    AVPacket* m_packet { nullptr };
++};
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libav/RealtimeMediaSourceCenterLibav.cpp b/Source/WebCore/platform/mediastream/libav/RealtimeMediaSourceCenterLibav.cpp
+new file mode 100644
+index 000000000..a99900169
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/RealtimeMediaSourceCenterLibav.cpp
+@@ -0,0 +1,57 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
++#include <WebCore/RealtimeMediaSourceCenter.h>
++
++#include "LibavAudioCaptureSource.h"
++#include "LibavVideoCaptureSource.h"
++
++namespace WebCore {
++
++// With USE_LIBAV_CAPTURE, capture comes from media plugins (and the built-in
++// mock) instead of GStreamer: RealtimeMediaSourceCenterGStreamer.cpp leaves
++// these to this file.
++
++AudioCaptureFactory& RealtimeMediaSourceCenter::defaultAudioCaptureFactory()
++{
++    return LibavAudioCaptureSource::factory();
++}
++
++VideoCaptureFactory& RealtimeMediaSourceCenter::defaultVideoCaptureFactory()
++{
++    return LibavVideoCaptureSource::factory();
++}
++
++DisplayCaptureFactory& RealtimeMediaSourceCenter::defaultDisplayCaptureFactory()
++{
++    return LibavVideoCaptureSource::displayFactory();
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+diff --git a/Source/WebCore/platform/mediastream/libav/wkmedia-plugin.h b/Source/WebCore/platform/mediastream/libav/wkmedia-plugin.h
+new file mode 100644
+index 000000000..3fdf0d17b
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/wkmedia-plugin.h
+@@ -0,0 +1,364 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++/*
++ * wkmedia-plugin.h: the interface between WebKit's media engine and the
++ * plugins that bring a system's own devices to it: cameras, microphones,
++ * screens and windows to capture, and speakers to play to.
++ *
++ * The engine stays the same on every system; what only one system has (a
++ * window server's screen capture, a camera service, a sound server) lives in
++ * a plugin built against this header alone. Nothing here is WebKit's: no
++ * C++, no WebKit types, no GStreamer, no libav. A plugin built for one version
++ * of the engine keeps working with later ones while the major ABI version is
++ * the same; an engine refuses a plugin of another major version cleanly.
++ *
++ * A plugin is a shared object exporting one function,
++ *
++ *     const wkmedia_plugin *wkmedia_plugin_entry(uint32_t host_abi_version);
++ *
++ * which returns its table of functions, or NULL if it can't work with that
++ * engine. The engine dlopen()s every "*.so" in the folders named in the
++ * environment variable WKMEDIA_PLUGIN_PATH (a colon-separated list; the first
++ * plugin to offer a device id wins); WebKit.framework fills it with each
++ * GNUstep domain's Library/WebKit/Plugins (or its <cpu>-<os> subfolder).
++ *
++ * Kinds of device and what flows:
++ *   CAMERA, SCREEN, WINDOW  video frames, plugin -> engine (video_frame)
++ *   MICROPHONE              PCM blocks, plugin -> engine (audio_captured)
++ *   SPEAKER                 PCM blocks, engine -> plugin, pulled by the
++ *                           plugin from its own thread (audio_render)
++ *
++ * Frames are raw pixels in one of the formats below, in memory or DMA-BUFs,
++ * or MJPEG, which the engine decodes itself (with libavcodec). Audio is
++ * interleaved PCM.
++ *
++ * Threads: the engine calls a plugin's functions from any thread, but never
++ * two at once for one plugin instance, nor two at once for one stream. A
++ * plugin calls the stream callbacks from threads of its own, and
++ * devices_changed from any thread; after close() returns it calls none of
++ * that stream's callbacks again (close() waits for a callback that is
++ * running). A plugin never calls back into the engine from inside one of its
++ * own functions, except a stream's state_changed from start().
++ *
++ * Errors: functions return 0, or a negative errno value: -EPERM the user or
++ * the system refused, -EBUSY the device is in use in another way, -ENODEV it
++ * is gone, -ENOENT no such device, -ENOTSUP the mode can't be had.
++ *
++ * Plugins are written in C (or anything with C linkage) and should export
++ * nothing but wkmedia_plugin_entry.
++ */
++
++#ifndef WKMEDIA_PLUGIN_H
++#define WKMEDIA_PLUGIN_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* ---- versions ------------------------------------------------------------
++ * The major version changes when the interface changes incompatibly; the
++ * minor version when something is added at the end of a structure (each
++ * starts with struct_size, so both sides can tell what the other has). */
++#define WKMEDIA_ABI_MAJOR 1
++#define WKMEDIA_ABI_MINOR 0
++#define WKMEDIA_ABI_VERSION ((uint32_t) ((WKMEDIA_ABI_MAJOR << 16) | WKMEDIA_ABI_MINOR))
++#define WKMEDIA_ABI_MAJOR_OF(version) ((uint32_t) (version) >> 16)
++#define WKMEDIA_ABI_MINOR_OF(version) ((uint32_t) (version) & 0xffff)
++
++#define WKMEDIA_PLUGIN_ENTRY_NAME "wkmedia_plugin_entry"
++#define WKMEDIA_PLUGIN_PATH_ENV "WKMEDIA_PLUGIN_PATH"
++
++#if defined(__GNUC__) || defined(__clang__)
++#define WKMEDIA_PLUGIN_EXPORT __attribute__((visibility("default")))
++#else
++#define WKMEDIA_PLUGIN_EXPORT
++#endif
++
++/* ---- kinds of device ---------------------------------------------------- */
++typedef enum {
++    WKMEDIA_KIND_CAMERA = 1,
++    WKMEDIA_KIND_MICROPHONE = 2,
++    WKMEDIA_KIND_SCREEN = 3, /* a display, or "the screen the user picks" */
++    WKMEDIA_KIND_WINDOW = 4,
++    WKMEDIA_KIND_SPEAKER = 5 /* an audio output */
++} wkmedia_kind;
++
++#define WKMEDIA_KIND_BIT(kind) (1u << (unsigned) (kind))
++#define WKMEDIA_KINDS_VIDEO (WKMEDIA_KIND_BIT(WKMEDIA_KIND_CAMERA) | WKMEDIA_KIND_BIT(WKMEDIA_KIND_SCREEN) | WKMEDIA_KIND_BIT(WKMEDIA_KIND_WINDOW))
++#define WKMEDIA_KINDS_AUDIO (WKMEDIA_KIND_BIT(WKMEDIA_KIND_MICROPHONE) | WKMEDIA_KIND_BIT(WKMEDIA_KIND_SPEAKER))
++#define WKMEDIA_KINDS_ALL (WKMEDIA_KINDS_VIDEO | WKMEDIA_KINDS_AUDIO)
++
++/* ---- formats ------------------------------------------------------------ */
++
++/* Pixel formats, named by their bytes in memory. */
++typedef enum {
++    WKMEDIA_PIXEL_NONE = 0,
++    WKMEDIA_PIXEL_BGRX = 1,  /* B G R x: DRM's XRGB8888, a little-endian 0xxxRRGGBB */
++    WKMEDIA_PIXEL_BGRA = 2,  /* B G R A: DRM's ARGB8888 */
++    WKMEDIA_PIXEL_RGBX = 3,  /* R G B x: DRM's XBGR8888 */
++    WKMEDIA_PIXEL_RGBA = 4,  /* R G B A: DRM's ABGR8888 */
++    WKMEDIA_PIXEL_I420 = 5,  /* Y, then U, then V planes, 4:2:0 */
++    WKMEDIA_PIXEL_NV12 = 6,  /* Y plane, then interleaved UV, 4:2:0 */
++    WKMEDIA_PIXEL_YUYV = 7,  /* Y0 U Y1 V, 4:2:2 (V4L2's YUYV, GStreamer's YUY2) */
++    WKMEDIA_PIXEL_UYVY = 8,  /* U Y0 V Y1, 4:2:2 */
++    WKMEDIA_PIXEL_GRAY8 = 9, /* Y only */
++    WKMEDIA_PIXEL_MJPEG = 10 /* one JPEG image a frame; data[0] and size only */
++} wkmedia_pixel_format;
++
++/* PCM sample formats: native byte order, channels interleaved. */
++typedef enum {
++    WKMEDIA_SAMPLE_NONE = 0,
++    WKMEDIA_SAMPLE_S16 = 1,
++    WKMEDIA_SAMPLE_S32 = 2,
++    WKMEDIA_SAMPLE_F32 = 3
++} wkmedia_sample_format;
++
++/* A way a video device can run. A frame rate of 0/x means "as fast as it
++ * changes" (a screen) or "any up to the device's"; width and height 0 (only in
++ * open parameters) mean "the device's own size". */
++typedef struct {
++    uint32_t format; /* wkmedia_pixel_format */
++    uint32_t width;
++    uint32_t height;
++    uint32_t fps_num;
++    uint32_t fps_den;
++} wkmedia_video_mode;
++
++/* A way an audio device can run. rate or channels 0 (only in open
++ * parameters) mean "the device's own". */
++typedef struct {
++    uint32_t format; /* wkmedia_sample_format */
++    uint32_t rate;
++    uint32_t channels;
++} wkmedia_audio_mode;
++
++/* ---- devices ------------------------------------------------------------ */
++
++/* The system's default device of its kind; the engine lists it first. */
++#define WKMEDIA_DEVICE_DEFAULT (1u << 0)
++/* The system asks the user itself when a stream starts (a window server's
++ * screen-sharing prompt): the engine still asks for the page's permission as
++ * usual, and the system's refusal arrives as WKMEDIA_STREAM_DENIED (or
++ * open()/start() returning -EPERM). */
++#define WKMEDIA_DEVICE_SYSTEM_CONSENT (1u << 1)
++/* The device stands for "the screen or window the user picks in the system's
++ * own picker": the engine calls pick() for it, and opens what that returns. */
++#define WKMEDIA_DEVICE_SYSTEM_PICKER (1u << 2)
++/* Cameras: which way it faces, if known. */
++#define WKMEDIA_DEVICE_FACING_USER (1u << 3)
++#define WKMEDIA_DEVICE_FACING_ENVIRONMENT (1u << 4)
++
++typedef struct {
++    uint32_t struct_size; /* sizeof(wkmedia_device) */
++    uint32_t kind; /* wkmedia_kind */
++    uint32_t flags; /* WKMEDIA_DEVICE_* */
++    /* Unique among the plugin's devices, and the same from run to run where
++     * the system allows (a page remembers its choice by it). */
++    const char *id;
++    /* What the user sees: "FaceTime HD Camera", "Built-in Microphone". */
++    const char *name;
++    /* Devices that are one piece of hardware (a headset's microphone and
++     * speaker) share a group id; NULL if none. */
++    const char *group_id;
++    /* Video devices: the modes it can run, the preferred first. A screen
++     * lists its size (one mode, rate 0/1 or its refresh rate). */
++    const wkmedia_video_mode *video_modes;
++    uint32_t video_mode_count;
++    /* Audio devices: the formats it takes or gives, the preferred first. */
++    const wkmedia_audio_mode *audio_modes;
++    uint32_t audio_mode_count;
++} wkmedia_device;
++
++/* ---- frames and blocks -------------------------------------------------- */
++
++/* Frame flags. */
++#define WKMEDIA_FRAME_MIRRORED (1u << 0) /* show it mirrored (a front camera) */
++
++/* A video frame. Valid only during the video_frame call: the engine copies
++ * what it needs (or dup()s the DMA-BUF descriptors). */
++typedef struct {
++    uint32_t struct_size; /* sizeof(wkmedia_video_frame) */
++    uint32_t format; /* wkmedia_pixel_format */
++    uint32_t width;
++    uint32_t height;
++    uint32_t plane_count;
++    /* The planes in memory, or NULL where the frame is only a DMA-BUF. */
++    const uint8_t *data[4];
++    uint32_t stride[4];
++    /* Bytes in data[0] for MJPEG; for raw formats, may be 0. */
++    uint32_t size;
++    /* DMA-BUF planes: descriptors, or -1 when the frame is in memory. */
++    int dmabuf_fd[4];
++    uint32_t dmabuf_offset[4];
++    uint64_t dmabuf_modifier;
++    /* When it was captured, CLOCK_MONOTONIC nanoseconds; 0 if unknown (the
++     * engine then uses the moment it arrived). */
++    int64_t timestamp_ns;
++    /* Clockwise degrees to turn it by to show it upright: 0, 90, 180, 270. */
++    uint32_t rotation;
++    uint32_t flags; /* WKMEDIA_FRAME_* */
++} wkmedia_video_frame;
++
++/* A block of captured audio. Valid only during the audio_captured call. */
++typedef struct {
++    uint32_t struct_size; /* sizeof(wkmedia_audio_buffer) */
++    uint32_t format; /* wkmedia_sample_format */
++    uint32_t rate;
++    uint32_t channels;
++    uint32_t frames; /* samples per channel */
++    const void *data; /* interleaved */
++    /* When its first sample was captured, CLOCK_MONOTONIC nanoseconds; 0 if
++     * unknown. */
++    int64_t timestamp_ns;
++} wkmedia_audio_buffer;
++
++/* ---- streams ------------------------------------------------------------ */
++
++typedef struct wkmedia_stream wkmedia_stream; /* the plugin's own */
++
++typedef enum {
++    WKMEDIA_STREAM_RUNNING = 1, /* frames or blocks flow (after any consent) */
++    WKMEDIA_STREAM_STOPPED = 2, /* ended without error (the user stopped sharing) */
++    WKMEDIA_STREAM_DENIED = 3,  /* the user or the system refused */
++    WKMEDIA_STREAM_FAILED = 4   /* error says why (negative errno; -ENODEV: unplugged) */
++} wkmedia_stream_state;
++
++/* How a stream reaches the engine. Only the callbacks for the stream's kind
++ * are used; the others may be NULL. */
++typedef struct {
++    uint32_t struct_size; /* sizeof(wkmedia_stream_callbacks) */
++    void *context; /* passed back as is */
++    /* CAMERA, SCREEN, WINDOW */
++    void (*video_frame)(void *context, const wkmedia_video_frame *frame);
++    /* MICROPHONE */
++    void (*audio_captured)(void *context, const wkmedia_audio_buffer *buffer);
++    /* SPEAKER: the plugin pulls what to play, from its own thread, in the
++     * stream's mode (see open()). Fills data with up to frames frames and
++     * returns how many it wrote; the plugin plays silence for the rest. Called
++     * on a real-time path: the engine doesn't block in it. */
++    uint32_t (*audio_render)(void *context, void *data, uint32_t frames);
++    void (*state_changed)(void *context, uint32_t state /* wkmedia_stream_state */, int error);
++} wkmedia_stream_callbacks;
++
++/* Open flags. */
++#define WKMEDIA_OPEN_SHOW_CURSOR (1u << 0) /* screens and windows: draw the pointer */
++
++typedef struct {
++    uint32_t struct_size; /* sizeof(wkmedia_open_params) */
++    const char *device_id; /* from enumerate(), or what pick() chose */
++    /* Video: one of the device's modes, or for a screen or window the size
++     * wanted (0x0: its own) and the most frames a second (0: no limit). */
++    wkmedia_video_mode video;
++    /* Audio: the format, rate and channels wanted. A plugin may give others
++     * if the device can't; it says so in the stream's actual mode, which
++     * get_audio_mode() returns. */
++    wkmedia_audio_mode audio;
++    uint32_t flags; /* WKMEDIA_OPEN_* */
++} wkmedia_open_params;
++
++/* ---- the engine, as plugins see it -------------------------------------- */
++
++typedef enum {
++    WKMEDIA_LOG_ERROR = 0,
++    WKMEDIA_LOG_WARNING = 1,
++    WKMEDIA_LOG_INFO = 2,
++    WKMEDIA_LOG_DEBUG = 3
++} wkmedia_log_level;
++
++typedef struct {
++    uint32_t struct_size; /* sizeof(wkmedia_host) */
++    uint32_t abi_version; /* WKMEDIA_ABI_VERSION the engine was built with */
++    void *context; /* passed back as is */
++    /* The program's name, for a system prompt ("Browser"); may be NULL. */
++    const char *app_name;
++    /* Devices came or went: the engine calls enumerate() again soon. Any
++     * thread; only while monitoring. */
++    void (*devices_changed)(void *context);
++    /* Messages for the engine's log. Any thread. */
++    void (*log)(void *context, int level /* wkmedia_log_level */, const char *message);
++} wkmedia_host;
++
++/* ---- a plugin ----------------------------------------------------------- */
++
++typedef struct wkmedia_plugin {
++    uint32_t struct_size; /* sizeof(wkmedia_plugin) */
++    uint32_t abi_version; /* WKMEDIA_ABI_VERSION the plugin was built with */
++    const char *name; /* short and unique: "camerad", "wsdisplay" */
++    const char *description;
++    uint32_t kinds; /* WKMEDIA_KIND_BIT()s of the kinds it may offer */
++
++    /* Make an instance. host stays valid until destroy(). NULL if the plugin
++     * can't work here (its service isn't installed): the engine skips it. */
++    void *(*create)(const wkmedia_host *host);
++    void (*destroy)(void *plugin);
++
++    /* The plugin's devices of the kinds asked for (WKMEDIA_KIND_BIT()s). The
++     * array and its strings belong to the plugin and stay valid until the
++     * next enumerate() or destroy(). 0 devices is not an error. */
++    int (*enumerate)(void *plugin, uint32_t kinds, const wkmedia_device **devices, uint32_t *count);
++
++    /* Optional (NULL): watch for devices coming and going, and call
++     * host->devices_changed when they do. */
++    int (*start_monitoring)(void *plugin);
++    void (*stop_monitoring)(void *plugin);
++
++    /* Optional (NULL): for a WKMEDIA_DEVICE_SYSTEM_PICKER device, show the
++     * system's picker and write the id of the screen or window chosen into
++     * chosen (a string of at most chosen_size bytes, with its NUL). It may
++     * block until the user answers. -EPERM if they cancel. */
++    int (*pick)(void *plugin, const char *device_id, char *chosen, size_t chosen_size);
++
++    /* Open a stream on a device; nothing flows until start(). */
++    int (*open)(void *plugin, const wkmedia_open_params *params, const wkmedia_stream_callbacks *callbacks, wkmedia_stream **stream);
++    /* Start or stop the flow. start() may return before a system's consent:
++     * state_changed then says RUNNING or DENIED. */
++    int (*start)(wkmedia_stream *stream);
++    int (*stop)(wkmedia_stream *stream);
++    /* Stop if need be, and free the stream. No callbacks after it returns. */
++    void (*close)(wkmedia_stream *stream);
++
++    /* Optional (NULL): audio streams' actual mode, after open(). */
++    int (*get_audio_mode)(wkmedia_stream *stream, wkmedia_audio_mode *mode);
++    /* Optional (NULL): SPEAKER streams: how long until what audio_render
++     * gives now is heard, in nanoseconds (for keeping sound and pictures in
++     * step). */
++    int (*get_latency)(wkmedia_stream *stream, int64_t *latency_ns);
++} wkmedia_plugin;
++
++/* The entry point's type, for dlsym(). */
++typedef const wkmedia_plugin *(*wkmedia_plugin_entry_func)(uint32_t host_abi_version);
++
++/* A plugin defines this. */
++WKMEDIA_PLUGIN_EXPORT const wkmedia_plugin *wkmedia_plugin_entry(uint32_t host_abi_version);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif /* WKMEDIA_PLUGIN_H */
+diff --git a/Source/cmake/LibavChecks.cmake b/Source/cmake/LibavChecks.cmake
+index 370909c15..7231ab96d 100644
+--- a/Source/cmake/LibavChecks.cmake
++++ b/Source/cmake/LibavChecks.cmake
+@@ -11,3 +11,8 @@ if (USE_LIBAV)
+         set(USE_LIBAV_WEBAUDIO ON)
+     endif ()
+ endif ()
++
++# Without GStreamer, capture can only be libav's.
++if (USE_LIBAV AND ENABLE_MEDIA_STREAM AND NOT USE_GSTREAMER)
++    SET_AND_EXPOSE_TO_BUILD(USE_LIBAV_CAPTURE ON)
++endif ()
+diff --git a/Source/cmake/LibavDefinitions.cmake b/Source/cmake/LibavDefinitions.cmake
+index d1898d474..8ee6678d4 100644
+--- a/Source/cmake/LibavDefinitions.cmake
++++ b/Source/cmake/LibavDefinitions.cmake
+@@ -12,3 +12,8 @@ WEBKIT_OPTION_DEFINE(USE_LIBAV "Whether to enable the media engine on FFmpeg's l
+ # GStreamer on it is a choice, and GStreamer then keeps only the media players.
+ WEBKIT_OPTION_DEFINE(USE_LIBAV_WEBAUDIO "Whether Web Audio uses the libav engine instead of GStreamer" PRIVATE OFF)
+ WEBKIT_OPTION_DEPEND(USE_LIBAV_WEBAUDIO USE_LIBAV)
++# Capture (getUserMedia, getDisplayMedia) on libav and media plugins
++# (platform/LibavCapture.cmake) instead of GStreamer's capture. Off by default
++# while GStreamer is on; LibavChecks.cmake turns it on when GStreamer is off.
++WEBKIT_OPTION_DEFINE(USE_LIBAV_CAPTURE "Whether media capture uses libav and media plugins instead of GStreamer" PRIVATE OFF)
++WEBKIT_OPTION_DEPEND(USE_LIBAV_CAPTURE USE_LIBAV)

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<!-- Copyright (C) 2026 Joseph Maloney. SPDX-License-Identifier: BSD-2-Clause -->
+<!-- Capture with mock plugin devices (WKMEDIA_MOCK=1): enumerate, getUserMedia, getDisplayMedia. -->
+<html><body style='margin:0'><div style='position:fixed;inset:0'></div><script>
+const log = m => console.log('capture: ' + m);
+const fail = m => { log('FAIL ' + m); document.title = 'FAIL ' + m; };
+(async () => {
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: { width: 640, height: 480 } });
+    const devs = await navigator.mediaDevices.enumerateDevices();
+    log('devices: ' + devs.map(d => d.kind + ':' + d.label).join(', '));
+    for (const t of s.getTracks()) log(t.kind + ' ' + t.label + ' ' + t.readyState + ' ' + JSON.stringify(t.getSettings()));
+    const vt = s.getVideoTracks()[0];
+    if (!vt || vt.readyState !== 'live') return fail('no live camera track');
+    if (!s.getAudioTracks()[0]) return fail('no microphone track');
+    let frames = 0;
+    if (vt.requestVideoFrameCallback === undefined && 'MediaStreamTrackProcessor' in window) {
+      const reader = new MediaStreamTrackProcessor({ track: vt }).readable.getReader();
+      for (let i = 0; i < 5; i++) { const f = await reader.read(); if (f.value) { frames++; f.value.close(); } }
+      log('frames via processor ' + frames);
+    }
+    log('waiting for a click (run-page RUN_PAGE_CLICK=1) for getDisplayMedia');
+    await new Promise(r => document.addEventListener('click', r, { once: true }));
+    const d = await navigator.mediaDevices.getDisplayMedia({ video: true });
+    const dt = d.getVideoTracks()[0];
+    log('display ' + dt.label + ' ' + JSON.stringify(dt.getSettings()));
+    s.getTracks().forEach(t => t.stop()); d.getTracks().forEach(t => t.stop());
+    document.title = 'DONE capture camera+mic+display frames=' + frames;
+  } catch (e) { fail(e.name + ': ' + e.message); }
+})();
+</script></body></html>

@@ -7,7 +7,7 @@ builds against it once it's installed into a GNUstep domain.
 
 There's one portable SDK per architecture for Linux, `linux-amd64` and
 `linux-arm64`, for any distribution with glibc 2.31 or newer: it carries
-its own GLib, libsoup, GStreamer and FFmpeg from `webkit-runtime` and leaves
+its own GLib, libsoup and FFmpeg from `webkit-runtime` and leaves
 only graphics, X11, fonts, sound and libc to the system. gmake picks it on
 any glibc Linux. For FreeBSD 15.1 or newer 15.x and NextBSD 27 there are
 `freebsd15-amd64` and `freebsd15-arm64`, built the same way against a
@@ -21,23 +21,44 @@ NextBSD's own features come with every SDK and switch on only where
 NextBSD provides what they use:
 
 - **Screen sharing** (`getDisplayMedia`) through NextBSD's window server,
-  when GStreamer finds the `wsdisplay` plugin's device provider; otherwise
-  the desktop portal and PipeWire, as before (patch 0016).
+  when the `wsdisplay` media plugin is installed (see below).
 - **Speakers** listed to pages, so a call can choose one with `setSinkId()`
   (0015).
 
-NextBSD's own GStreamer plugins (`wsdisplay` for the screen, `camerad` for
-cameras, `audiod` for Sound's device names and an output that changes
-mid-call) come from
-[gstreamer-plugins](https://github.com/webkit-on-gnustep/gstreamer-plugins),
-installed into a domain's `Library/WebKit/GStreamer`, which WebKit.framework
-puts on the SDK's GStreamer plugin path. The SDK itself carries nothing
-NextBSD-only.
+### Media on libav
+
+All media is on FFmpeg's libav (webkit-engine#42), through the libav media
+engine (patches 0017-0027): `<video>` and `<audio>` with Media Source
+Extensions, Web Audio, cameras, microphones and screens, and WebRTC's media.
+The engine is built with GStreamer off, and the SDK carries no GStreamer.
+Sound goes out on OSS on FreeBSD and NextBSD, and on ALSA on Linux.
+
+Cameras, microphones, screens and speakers reach libav through media
+plugins: small shared libraries written against the plain-C interface in
+`Headers/wpe-webkit-2.0/wkmedia/wkmedia-plugin.h`. They load from
+`WKMEDIA_PLUGIN_PATH`, which WebKit.framework fills with each GNUstep
+domain's `Library/WebKit/Plugins`. NextBSD's (`wsdisplay` for the screen,
+`camerad` for cameras, `audiod` for Sound's devices and an output that
+changes mid-call) are in
+[webkit-media-plugins](https://github.com/webkit-on-gnustep/webkit-media-plugins),
+installed by its own gmake. The SDK itself carries nothing NextBSD-only.
+For tests, `WKMEDIA_MOCK=1` adds a mock camera, microphone and screen.
+
+Environment variables, for testing:
+
+- `WEBKIT_LIBAV_AUDIO_OUTPUT=oss|alsa|null|file:/path.wav`: where sound
+  goes (the default is OSS on FreeBSD and ALSA on Linux).
+- `WEBKIT_LIBAV_DEBUG=1`: the engine logs what it does to stderr.
+
+`tests/play-media.c`, `tests/run-page.c` and `tests/media-pages/` are the
+media tests the libav work was proven with.
+
+NextBSD 27.0 (Beta) keeps the engine it shipped with, media on GStreamer:
+there, gmake installs the frozen `beta-27.0` release (`scripts/sdk-stage.sh`).
+
 - **Fonts**: with no font configured for the generic families (NextBSD
   ships Inter and JetBrains Mono only), the last-resort font is an installed
   one, not an empty font with no height (0014).
-- **VP9 and AV1** video no longer grow GPU memory with Mesa (0013; every
-  platform).
 
 ## Installing it: gmake
 
@@ -112,8 +133,8 @@ The libraries and programs are stripped. The only RUNPATH is the helpers'
   platform, the C library and its minimum version (the newest glibc symbol
   version any file uses), and the system libraries by soname.
 - **RUNTIME-DEPENDS:** the Devuan/Debian packages behind those libraries,
-  plus the ones loaded at run time (`glib-networking`, the GStreamer
-  plugins, from `targets/<preset>/runtime.list`).
+  plus the ones loaded at run time (`glib-networking`, from
+  `targets/<preset>/runtime.list`).
 - **NOTICE.md and LICENSES/:** WebKit and the libraries bundled with it keep
   their own licenses. `LICENSES/sources.list` names the texts to include;
   a text goes in when the build uses that part, and packing stops if the

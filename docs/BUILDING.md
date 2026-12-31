@@ -70,7 +70,10 @@ Each step is safe to repeat:
    unrelated places, build `tests/load-page.c` against it, and load a page
    from each; the helper processes must come from that same copy.
 
-The engine is always built with media (GStreamer) and WebRTC (libwebrtc) on.
+The engine is always built with media and WebRTC (libwebrtc) on. Media is
+FFmpeg's libav, through the libav media engine, with GStreamer off
+(`USE_GSTREAMER=OFF`, `USE_LIBAV`, `USE_LIBAV_WEBAUDIO`, `USE_LIBAV_CAPTURE`,
+`USE_LIBAV_WEBRTC`).
 Expect a couple of hours the first time on four cores, about 20 GB of disk,
 and minutes for rebuilds once ccache is warm.
 

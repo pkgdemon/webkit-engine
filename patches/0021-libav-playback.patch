@@ -1,0 +1,5049 @@
+From: Joseph Maloney
+Subject: [libav] The libav media engine plays <video> and <audio> (phase 1, #36)
+
+VideoFrameLibav, LibavDecoder, an AVIOContext over WebKit's loader, demux and decode threads, an audio-driven clock, a video renderer into the compositor, and MediaPlayerPrivateLibav with types from what the linked FFmpeg can play. WEBKIT_LIBAV_MEDIA=1 registers it before GStreamer.
+
+- libav playback: shared VideoFrameLibav and LibavDecoder
+- libav playback: the media engine for plain <video>/<audio>
+- libav playback: AV1 only with a software decoder, blob ranges, tests
+- libav playback: no re-arming a video renderer that was shut down
+- libav playback: use the audio agent's AudioOutputLibav and AudioSourceProviderLibav
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/Source/WebCore/platform/Libav.cmake b/Source/WebCore/platform/Libav.cmake
+index 912057bc1..923285d64 100644
+--- a/Source/WebCore/platform/Libav.cmake
++++ b/Source/WebCore/platform/Libav.cmake
+@@ -19,3 +19,5 @@ list(APPEND WebCore_LIBRARIES
+ include(platform/LibavAudio.cmake)
+ include(platform/LibavCapture.cmake)
+ include(platform/LibavWebRTC.cmake)
++# Phase 1 playback: decoders, VideoFrameLibav, loader I/O, clock.
++include(platform/LibavPlayback.cmake)
+diff --git a/Source/WebCore/platform/LibavPlayback.cmake b/Source/WebCore/platform/LibavPlayback.cmake
+new file mode 100644
+index 000000000..2fd4c1a22
+--- /dev/null
++++ b/Source/WebCore/platform/LibavPlayback.cmake
+@@ -0,0 +1,14 @@
++# Copyright (C) 2026 Joseph Maloney
++# SPDX-License-Identifier: BSD-2-Clause
++#
++# Phase 1 of the libav media engine: playback of plain <video>/<audio>.
++# MediaPlayerPrivateLibav.cpp itself is listed in Libav.cmake.
++
++list(APPEND WebCore_SOURCES
++    platform/graphics/libav/LibavAudioRenderer.cpp
++    platform/graphics/libav/LibavDecoder.cpp
++    platform/graphics/libav/LibavLogging.cpp
++    platform/graphics/libav/LibavResourceReader.cpp
++    platform/graphics/libav/LibavVideoRenderer.cpp
++    platform/graphics/libav/VideoFrameLibav.cpp
++)
+diff --git a/Source/WebCore/platform/VideoFrame.h b/Source/WebCore/platform/VideoFrame.h
+index 39adf2c04..eceb1f0d6 100644
+--- a/Source/WebCore/platform/VideoFrame.h
++++ b/Source/WebCore/platform/VideoFrame.h
+@@ -148,6 +148,9 @@ public:
+ #if USE(GSTREAMER)
+     virtual bool isGStreamer() const { return false; }
+ #endif
++#if USE(LIBAV)
++    virtual bool isLibav() const { return false; }
++#endif
+ #if PLATFORM(COCOA)
+     virtual CVPixelBufferRef pixelBuffer() const { return nullptr; };
+ #endif
+diff --git a/Source/WebCore/platform/graphics/MediaPlayer.cpp b/Source/WebCore/platform/graphics/MediaPlayer.cpp
+index 696d69338..c3423cd77 100644
+--- a/Source/WebCore/platform/graphics/MediaPlayer.cpp
++++ b/Source/WebCore/platform/graphics/MediaPlayer.cpp
+@@ -345,6 +345,13 @@ static void buildMediaEnginesVector() WTF_REQUIRES_LOCK(mediaEngineVectorLock)
+     }
+ #endif // USE(AVFOUNDATION)
+ 
++#if USE(LIBAV)
++    // WEBKIT_LIBAV_MEDIA=1 puts the libav engine ahead of GStreamer (A/B tests).
++    bool registerLibavFirst = MediaPlayerPrivateLibav::shouldRegisterBeforeOtherEngines();
++    if (registerLibavFirst)
++        MediaPlayerPrivateLibav::registerMediaEngine(addMediaEngine);
++#endif
++
+ #if USE(GSTREAMER)
+     if (DeprecatedGlobalSettings::isGStreamerEnabled()) {
+         MediaPlayerPrivateGStreamer::registerMediaEngine(addMediaEngine);
+@@ -355,7 +362,8 @@ static void buildMediaEnginesVector() WTF_REQUIRES_LOCK(mediaEngineVectorLock)
+ #endif
+ 
+ #if USE(LIBAV)
+-    MediaPlayerPrivateLibav::registerMediaEngine(addMediaEngine);
++    if (!registerLibavFirst)
++        MediaPlayerPrivateLibav::registerMediaEngine(addMediaEngine);
+ #endif
+ 
+ #if USE(MEDIA_FOUNDATION)
+diff --git a/Source/WebCore/platform/graphics/gstreamer/VideoFrameGStreamer.cpp b/Source/WebCore/platform/graphics/gstreamer/VideoFrameGStreamer.cpp
+index 8ba95db09..249051f32 100644
+--- a/Source/WebCore/platform/graphics/gstreamer/VideoFrameGStreamer.cpp
++++ b/Source/WebCore/platform/graphics/gstreamer/VideoFrameGStreamer.cpp
+@@ -36,6 +36,9 @@
+ #include "PlatformDisplay.h"
+ #include "VideoFrameContentHint.h"
+ #include "VideoPixelFormat.h"
++#if USE(LIBAV)
++#include "VideoFrameLibav.h"
++#endif
+ #include <JavaScriptCore/JSCInlines.h>
+ #include <JavaScriptCore/TypedArrayInlines.h>
+ #include <skia/core/SkData.h>
+@@ -747,6 +750,12 @@ static void copyPlane(std::span<uint8_t>& destination, const std::span<uint8_t>&
+ 
+ void VideoFrame::copyTo(std::span<uint8_t> destination, VideoPixelFormat pixelFormat, ColorSpace, Vector<ComputedPlaneLayout>&& computedPlaneLayout, CompletionHandler<void(std::optional<Vector<PlaneLayout>>&&)>&& callback)
+ {
++#if USE(LIBAV)
++    if (isLibav()) {
++        downcast<VideoFrameLibav>(*this).libavCopyTo(destination, pixelFormat, WTF::move(computedPlaneLayout), WTF::move(callback));
++        return;
++    }
++#endif
+     ensureVideoFrameDebugCategoryInitialized();
+     auto& self = downcast<VideoFrameGStreamer>(*this);
+ 
+@@ -919,6 +928,10 @@ void VideoFrame::copyTo(std::span<uint8_t> destination, VideoPixelFormat pixelFo
+ 
+ RefPtr<NativeImage> VideoFrame::copyNativeImage() const
+ {
++#if USE(LIBAV)
++    if (isLibav())
++        return downcast<VideoFrameLibav>(*this).nativeImage();
++#endif
+     ensureVideoFrameDebugCategoryInitialized();
+     GST_CAT_DEBUG(GST_CAT_PERFORMANCE, "Copying native image");
+     auto& gstFrame = downcast<VideoFrameGStreamer>(*this);
+@@ -930,6 +943,10 @@ RefPtr<NativeImage> VideoFrame::copyNativeImage() const
+ 
+ bool VideoFrame::is10bits() const
+ {
++#if USE(LIBAV)
++    if (isLibav())
++        return downcast<VideoFrameLibav>(*this).libavIs10bits();
++#endif
+     auto& gstFrame = downcast<VideoFrameGStreamer>(*this);
+     return GST_VIDEO_FORMAT_INFO_DEPTH(gstFrame.info().finfo, 0) == 10;
+ }
+diff --git a/Source/WebCore/platform/graphics/libav/LibavAudioConfig.h b/Source/WebCore/platform/graphics/libav/LibavAudioConfig.h
+new file mode 100644
+index 000000000..ee4f95dc5
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/libav/LibavAudioConfig.h
+@@ -0,0 +1,42 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++// What the audio agent's folder (platform/audio/libav) provides to playback.
++// Playback builds without it: then a paced null sink stands in for the output
++// (the clock and A/V sync still work) and there is no MediaElementAudioSourceNode input.
++
++#if __has_include("platform/audio/libav/AudioOutputLibav.h")
++#define HAVE_AUDIO_OUTPUT_LIBAV 1
++#else
++#define HAVE_AUDIO_OUTPUT_LIBAV 0
++#endif
++
++#if ENABLE(WEB_AUDIO) && __has_include("platform/audio/libav/AudioSourceProviderLibav.h")
++#define HAVE_AUDIO_SOURCE_PROVIDER_LIBAV 1
++#else
++#define HAVE_AUDIO_SOURCE_PROVIDER_LIBAV 0
++#endif
+diff --git a/Source/WebCore/platform/graphics/libav/LibavAudioRenderer.cpp b/Source/WebCore/platform/graphics/libav/LibavAudioRenderer.cpp
+new file mode 100644
+index 000000000..876918142
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/libav/LibavAudioRenderer.cpp
+@@ -0,0 +1,426 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavAudioRenderer.h"
++
++#if ENABLE(VIDEO) && USE(LIBAV)
++
++#include "LibavLogging.h"
++#if HAVE_AUDIO_SOURCE_PROVIDER_LIBAV
++#include "platform/audio/libav/AudioSourceProviderLibav.h"
++#endif
++#include <cmath>
++#include <wtf/MonotonicTime.h>
++#include <wtf/StdLibExtras.h>
++
++extern "C" {
++#include <libavcodec/codec_par.h>
++#include <libavutil/channel_layout.h>
++#include <libavutil/frame.h>
++#include <libavutil/samplefmt.h>
++#include <libswresample/swresample.h>
++}
++
++namespace WebCore {
++
++// This file hands raw buffers to and from the libav C API.
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++// How much converted audio may wait in the queue.
++static constexpr double queueSeconds = 0.5;
++// The null sink renders in steps of this length.
++static constexpr Seconds fallbackPeriod = 10_ms;
++
++RefPtr<LibavAudioRenderer> LibavAudioRenderer::create(const AVCodecParameters& parameters)
++{
++    unsigned rate = parameters.sample_rate >= 8000 && parameters.sample_rate <= 192000 ? parameters.sample_rate : 48000;
++    unsigned channels = parameters.ch_layout.nb_channels == 1 ? 1 : 2;
++    RefPtr renderer = adoptRef(*new LibavAudioRenderer(rate, channels));
++    if (!renderer->startOutput())
++        return nullptr;
++    return renderer;
++}
++
++LibavAudioRenderer::LibavAudioRenderer(unsigned sampleRate, unsigned channels)
++    : m_outputRate(sampleRate)
++    , m_outputChannels(channels)
++{
++}
++
++LibavAudioRenderer::~LibavAudioRenderer()
++{
++    shutdown();
++    swr_free(&m_resampler);
++}
++
++bool LibavAudioRenderer::startOutput()
++{
++#if HAVE_AUDIO_OUTPUT_LIBAV
++    m_output = AudioOutputLibav::create(*this, m_outputRate, m_outputChannels);
++    if (m_output && m_output->start()) {
++        LIBAV_LOG("libav audio: output %u Hz, %u channels on %s", m_outputRate, m_outputChannels, makeUTF8CString(m_output->sinkName()).legacyCStringPointer());
++        return true;
++    }
++    m_output = nullptr;
++    LIBAV_ERROR("libav audio: no audio output, using the null sink");
++#else
++    LIBAV_LOG("libav audio: built without AudioOutputLibav, using the null sink");
++#endif
++    m_useFallbackOutput = true;
++    m_fallbackThread = Thread::create("libav null audio"_s, [this] {
++        fallbackOutputLoop();
++    }, ThreadType::Audio, Thread::QOS::UserInteractive);
++    return true;
++}
++
++void LibavAudioRenderer::fallbackOutputLoop()
++{
++    Vector<float> scratch;
++    auto start = MonotonicTime::now();
++    uint64_t rendered = 0;
++    while (!m_fallbackStop) {
++        auto due = static_cast<uint64_t>((MonotonicTime::now() - start).seconds() * m_outputRate);
++        if (due > rendered) {
++            size_t frames = std::min<uint64_t>(due - rendered, m_outputRate);
++            scratch.resize(frames * m_outputChannels);
++            render(scratch.mutableSpan().data(), frames);
++            rendered += frames;
++            m_fallbackPlayed = rendered;
++        }
++        WTF::sleep(fallbackPeriod);
++    }
++}
++
++void LibavAudioRenderer::shutdown()
++{
++    {
++        Locker locker { m_lock };
++        if (m_isShutDown)
++            return;
++        m_isShutDown = true;
++        m_flushing = true;
++        m_condition.notifyAll();
++    }
++#if HAVE_AUDIO_OUTPUT_LIBAV
++    if (m_output) {
++        m_output->stop();
++        m_output = nullptr;
++    }
++#endif
++    if (RefPtr thread = std::exchange(m_fallbackThread, nullptr)) {
++        m_fallbackStop = true;
++        thread->waitForCompletion();
++    }
++}
++
++uint64_t LibavAudioRenderer::playedFrames()
++{
++#if HAVE_AUDIO_OUTPUT_LIBAV
++    if (m_output) {
++        double seconds = m_output->position().toDouble();
++        return seconds > 0 ? static_cast<uint64_t>(seconds * m_outputRate) : 0;
++    }
++#endif
++    return m_fallbackPlayed;
++}
++
++static uint64_t layoutHash(const AVChannelLayout& layout)
++{
++    return (static_cast<uint64_t>(layout.order) << 56) ^ (static_cast<uint64_t>(layout.nb_channels) << 48) ^ (layout.order == AV_CHANNEL_ORDER_NATIVE ? layout.u.mask : 0);
++}
++
++bool LibavAudioRenderer::ensureResampler(const AVFrame& frame)
++{
++    double rate = m_rate;
++    auto hash = layoutHash(frame.ch_layout);
++    if (m_resampler && m_resamplerInputRate == frame.sample_rate && m_resamplerInputFormat == frame.format && m_resamplerInputLayoutHash == hash && m_resamplerRate == rate)
++        return true;
++
++    swr_free(&m_resampler);
++    AVChannelLayout outputLayout;
++    av_channel_layout_default(&outputLayout, m_outputChannels);
++    AVChannelLayout inputLayout;
++    if (frame.ch_layout.nb_channels > 0)
++        av_channel_layout_copy(&inputLayout, &frame.ch_layout);
++    else
++        av_channel_layout_default(&inputLayout, 2);
++
++    // The playback rate is applied by telling the resampler the input runs
++    // `rate` times faster: fewer output samples, played sooner (the pitch
++    // changes with it; no time stretching in the POC).
++    int inputRate = std::max(1, static_cast<int>(std::lround(frame.sample_rate * rate)));
++    int result = swr_alloc_set_opts2(&m_resampler, &outputLayout, AV_SAMPLE_FMT_FLT, m_outputRate,
++        &inputLayout, static_cast<AVSampleFormat>(frame.format), inputRate, 0, nullptr);
++    av_channel_layout_uninit(&inputLayout);
++    av_channel_layout_uninit(&outputLayout);
++    if (result < 0 || swr_init(m_resampler) < 0) {
++        LIBAV_ERROR("libav audio: cannot set up the resampler");
++        swr_free(&m_resampler);
++        return false;
++    }
++    m_resamplerInputRate = frame.sample_rate;
++    m_resamplerInputFormat = frame.format;
++    m_resamplerInputLayoutHash = hash;
++    m_resamplerRate = rate;
++    return true;
++}
++
++void LibavAudioRenderer::push(const AVFrame& frame, AVRational timeBase)
++{
++    if (frame.nb_samples <= 0 || frame.sample_rate <= 0)
++        return;
++    {
++        Locker locker { m_lock };
++        if (m_flushing)
++            return;
++    }
++    if (!ensureResampler(frame))
++        return;
++
++    double startTime = frame.pts != AV_NOPTS_VALUE ? frame.pts * av_q2d(timeBase) : m_nextStartTime;
++    double duration = static_cast<double>(frame.nb_samples) / frame.sample_rate;
++    m_nextStartTime = startTime + duration;
++
++    Chunk chunk;
++    chunk.rate = m_resamplerRate;
++    int capacity = swr_get_out_samples(m_resampler, frame.nb_samples);
++    if (capacity <= 0)
++        return;
++    chunk.samples.resize(static_cast<size_t>(capacity) * m_outputChannels);
++    uint8_t* output[1] = { reinterpret_cast<uint8_t*>(chunk.samples.mutableSpan().data()) };
++    int converted = swr_convert(m_resampler, output, capacity, const_cast<const uint8_t**>(frame.extended_data), frame.nb_samples);
++    if (converted <= 0)
++        return;
++    chunk.samples.shrink(static_cast<size_t>(converted) * m_outputChannels);
++    // The resampler delays a few samples; ignore that for the clock.
++    chunk.startTime = startTime;
++
++    Locker locker { m_lock };
++    if (m_flushing)
++        return;
++
++    if (m_dropBefore >= 0) {
++        // Accurate seek: drop what lies before the target.
++        if (startTime + duration <= m_dropBefore)
++            return;
++        if (startTime < m_dropBefore) {
++            auto skip = static_cast<size_t>((m_dropBefore - startTime) * m_outputRate / chunk.rate);
++            skip = std::min<size_t>(skip, converted);
++            // startTime stays the time of samples[0]; readFrame skips ahead.
++            chunk.readFrame = skip;
++        }
++        m_dropBefore = -1;
++    }
++
++    size_t frames = static_cast<size_t>(converted) - chunk.readFrame;
++    auto capacityFrames = static_cast<size_t>(queueSeconds * m_outputRate);
++    while (!m_flushing && m_queuedFrames && m_queuedFrames + frames > capacityFrames)
++        m_condition.wait(m_lock);
++    if (m_flushing)
++        return;
++    m_queuedFrames += frames;
++    m_chunks.append(WTF::move(chunk));
++}
++
++#if HAVE_AUDIO_SOURCE_PROVIDER_LIBAV
++void LibavAudioRenderer::setSourceProvider(RefPtr<AudioSourceProviderLibav>&& provider)
++{
++    if (provider)
++        provider->setFormat(m_outputChannels, m_outputRate);
++    Locker locker { m_lock };
++    m_sourceProvider = WTF::move(provider);
++}
++#endif
++
++void LibavAudioRenderer::markEndOfStream()
++{
++    Locker locker { m_lock };
++    if (m_flushing)
++        return;
++    m_endOfStream = true;
++}
++
++void LibavAudioRenderer::setPlaying(bool playing)
++{
++    m_playing = playing;
++}
++
++void LibavAudioRenderer::setRate(double rate)
++{
++    if (rate > 0)
++        m_rate = rate;
++}
++
++void LibavAudioRenderer::beginFlush()
++{
++    Locker locker { m_lock };
++#if HAVE_AUDIO_SOURCE_PROVIDER_LIBAV
++    if (m_sourceProvider)
++        m_sourceProvider->flush();
++#endif
++    m_flushing = true;
++    m_chunks.clear();
++    m_queuedFrames = 0;
++    m_endOfStream = false;
++    m_condition.notifyAll();
++}
++
++void LibavAudioRenderer::endFlush(const MediaTime& startTime)
++{
++    Locker locker { m_lock };
++    if (m_isShutDown)
++        return;
++    m_chunks.clear();
++    m_queuedFrames = 0;
++    m_segments.clear();
++    m_heldTime = startTime.toDouble();
++    m_dropBefore = startTime.toDouble();
++    m_endOfStream = false;
++    m_lastRealFrameEnd = 0;
++    m_flushing = false;
++    m_nextStartTime = startTime.toDouble();
++}
++
++void LibavAudioRenderer::appendSegmentLocked(uint64_t start, uint64_t length, double mediaTime, double rate)
++{
++    if (!length)
++        return;
++    if (!m_segments.isEmpty()) {
++        auto& last = m_segments.last();
++        bool lastIsSilence = std::isnan(last.mediaTime);
++        bool isSilence = std::isnan(mediaTime);
++        if (last.start + last.length == start) {
++            if (lastIsSilence && isSilence) {
++                last.length += length;
++                return;
++            }
++            if (!lastIsSilence && !isSilence && last.rate == rate) {
++                double expected = last.mediaTime + last.length * last.rate / m_outputRate;
++                if (std::abs(expected - mediaTime) < 0.5 / m_outputRate + 1e-6) {
++                    last.length += length;
++                    return;
++                }
++            }
++        }
++    }
++    m_segments.append({ start, length, mediaTime, rate });
++}
++
++void LibavAudioRenderer::pruneSegmentsLocked(uint64_t position)
++{
++    while (m_segments.size() > 1) {
++        auto& first = m_segments.first();
++        if (first.start + first.length > position)
++            break;
++        if (!std::isnan(first.mediaTime))
++            m_heldTime = first.mediaTime + first.length * first.rate / m_outputRate;
++        m_segments.removeFirst();
++    }
++}
++
++size_t LibavAudioRenderer::render(float* interleaved, size_t frames)
++{
++    std::span<float> output { interleaved, frames * m_outputChannels };
++    float gain = m_muted ? 0 : std::clamp<float>(m_volume, 0, 1);
++
++    Locker locker { m_lock };
++    uint64_t start = m_renderedFrames;
++    size_t written = 0;
++    bool playing = m_playing && !m_flushing;
++    while (playing && written < frames && !m_chunks.isEmpty()) {
++        auto& chunk = m_chunks.first();
++        size_t available = chunk.samples.size() / m_outputChannels - chunk.readFrame;
++        size_t count = std::min(available, frames - written);
++        double mediaTime = chunk.startTime + chunk.readFrame * chunk.rate / m_outputRate;
++        auto source = chunk.samples.span().subspan(chunk.readFrame * m_outputChannels, count * m_outputChannels);
++        auto destination = output.subspan(written * m_outputChannels, count * m_outputChannels);
++        for (size_t i = 0; i < source.size(); ++i)
++            destination[i] = source[i] * gain;
++        appendSegmentLocked(start + written, count, mediaTime, chunk.rate);
++        chunk.readFrame += count;
++        written += count;
++        m_queuedFrames -= count;
++        if (chunk.readFrame * m_outputChannels >= chunk.samples.size())
++            m_chunks.removeFirst();
++    }
++    if (written)
++        m_lastRealFrameEnd = start + written;
++    if (written < frames) {
++        std::ranges::fill(output.subspan(written * m_outputChannels), 0.0f);
++        appendSegmentLocked(start + written, frames - written, std::numeric_limits<double>::quiet_NaN(), 1);
++    }
++#if HAVE_AUDIO_SOURCE_PROVIDER_LIBAV
++    if (m_sourceProvider && m_sourceProvider->isConnected()) {
++        // Heard through the Web Audio graph only.
++        m_sourceProvider->push(output);
++        std::ranges::fill(output, 0.0f);
++    }
++#endif
++    m_starvedWhilePlaying = playing && written < frames && !m_endOfStream;
++    m_renderedFrames += frames;
++    if (m_segments.size() > 512)
++        m_segments.removeFirst();
++    m_condition.notifyAll();
++    return frames;
++}
++
++MediaTime LibavAudioRenderer::currentTime()
++{
++    uint64_t position = playedFrames();
++    Locker locker { m_lock };
++    pruneSegmentsLocked(position);
++    if (m_segments.isEmpty())
++        return MediaTime::createWithDouble(m_heldTime);
++    auto& segment = m_segments.first();
++    if (position < segment.start || std::isnan(segment.mediaTime))
++        return MediaTime::createWithDouble(m_heldTime);
++    uint64_t elapsed = std::min(position - segment.start, segment.length);
++    return MediaTime::createWithDouble(segment.mediaTime + elapsed * segment.rate / m_outputRate);
++}
++
++bool LibavAudioRenderer::hasQueuedData()
++{
++    Locker locker { m_lock };
++    return m_queuedFrames || m_endOfStream;
++}
++
++bool LibavAudioRenderer::isStarved()
++{
++    return m_starvedWhilePlaying;
++}
++
++bool LibavAudioRenderer::isEnded()
++{
++    uint64_t position = playedFrames();
++    Locker locker { m_lock };
++    return m_endOfStream && !m_queuedFrames && position >= m_lastRealFrameEnd;
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++} // namespace WebCore
++
++#endif // ENABLE(VIDEO) && USE(LIBAV)
+diff --git a/Source/WebCore/platform/graphics/libav/LibavAudioRenderer.h b/Source/WebCore/platform/graphics/libav/LibavAudioRenderer.h
+new file mode 100644
+index 000000000..6d365a543
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/libav/LibavAudioRenderer.h
+@@ -0,0 +1,182 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(VIDEO) && USE(LIBAV)
++
++#include <atomic>
++#include <wtf/Condition.h>
++#include <wtf/Deque.h>
++#include <wtf/Lock.h>
++#include <wtf/MediaTime.h>
++#include <wtf/RefPtr.h>
++#include <wtf/Threading.h>
++#include <wtf/ThreadSafeRefCounted.h>
++#include <wtf/Vector.h>
++
++#include "LibavAudioConfig.h"
++
++#if HAVE_AUDIO_OUTPUT_LIBAV
++#include "platform/audio/libav/AudioOutputLibav.h"
++#endif
++
++extern "C" {
++#include <libavutil/rational.h>
++}
++
++struct AVCodecParameters;
++struct AVFrame;
++struct SwrContext;
++
++namespace WebCore {
++
++#if HAVE_AUDIO_SOURCE_PROVIDER_LIBAV
++class AudioSourceProviderLibav;
++#endif
++
++// Decoded audio to the output, and the media clock. Frames from the decoder
++// thread are converted (libswresample) to interleaved float at the output
++// rate, queued, and pulled by the output's real-time thread in render().
++// The clock is the media time of the sample the output is playing now: it
++// stops when paused or starved and follows the playback rate.
++class LibavAudioRenderer final : public ThreadSafeRefCounted<LibavAudioRenderer>
++#if HAVE_AUDIO_OUTPUT_LIBAV
++    , public AudioOutputLibav::Client
++#endif
++{
++public:
++    static RefPtr<LibavAudioRenderer> create(const AVCodecParameters&);
++    ~LibavAudioRenderer();
++
++    // Decoder thread. Blocks while about half a second is queued, until there
++    // is room or a flush begins.
++    void push(const AVFrame&, AVRational timeBase);
++    void markEndOfStream();
++
++    // Any thread.
++    void setPlaying(bool);
++    void setRate(double);
++    void setVolume(float volume) { m_volume = volume; }
++    void setMuted(bool muted) { m_muted = muted; }
++
++    // Seek: beginFlush() drops the queue and unblocks push(); the decoder is
++    // flushed; endFlush() re-arms with samples before `startTime` dropped and
++    // the clock held at `startTime` until new samples play.
++    void beginFlush();
++    void endFlush(const MediaTime& startTime);
++
++    MediaTime currentTime();
++    // Whether samples are queued (or the stream ended): the seek and preroll can complete.
++    bool hasQueuedData();
++    // Playing but nothing to play and not at the end.
++    bool isStarved();
++    bool isEnded();
++
++    void shutdown();
++
++#if HAVE_AUDIO_SOURCE_PROVIDER_LIBAV
++    // When the provider is connected to a Web Audio graph, the audio goes there
++    // instead of the output (which keeps running, for the clock).
++    void setSourceProvider(RefPtr<AudioSourceProviderLibav>&&);
++#endif
++
++    unsigned sampleRate() const { return m_outputRate; }
++    unsigned channels() const { return m_outputChannels; }
++    bool isUsingNullOutput() const { return m_useFallbackOutput; }
++
++    // Real-time thread of the output.
++    size_t render(float* interleaved, size_t frames)
++#if HAVE_AUDIO_OUTPUT_LIBAV
++        final
++#endif
++        ;
++
++private:
++    LibavAudioRenderer(unsigned sampleRate, unsigned channels);
++    bool startOutput();
++    void fallbackOutputLoop();
++    uint64_t playedFrames();
++    bool ensureResampler(const AVFrame&);
++
++    struct Chunk {
++        Vector<float> samples;
++        size_t readFrame { 0 };
++        double startTime { 0 }; // Media seconds of samples[0].
++        double rate { 1 };
++    };
++    struct Segment {
++        uint64_t start { 0 }; // Output frame index.
++        uint64_t length { 0 };
++        double mediaTime { std::numeric_limits<double>::quiet_NaN() }; // NaN: silence.
++        double rate { 1 };
++    };
++    void appendSegmentLocked(uint64_t start, uint64_t length, double mediaTime, double rate) WTF_REQUIRES_LOCK(m_lock);
++    void pruneSegmentsLocked(uint64_t position) WTF_REQUIRES_LOCK(m_lock);
++
++    const unsigned m_outputRate;
++    const unsigned m_outputChannels;
++
++#if HAVE_AUDIO_OUTPUT_LIBAV
++    std::unique_ptr<AudioOutputLibav> m_output;
++#endif
++    bool m_useFallbackOutput { false };
++    RefPtr<Thread> m_fallbackThread;
++    std::atomic<bool> m_fallbackStop { false };
++    std::atomic<uint64_t> m_fallbackPlayed { 0 };
++
++    // Decoder thread only.
++    SwrContext* m_resampler { nullptr };
++    int m_resamplerInputRate { 0 };
++    int m_resamplerInputFormat { -1 };
++    uint64_t m_resamplerInputLayoutHash { 0 };
++    double m_resamplerRate { 1 };
++    double m_nextStartTime { 0 };
++
++    Lock m_lock;
++    Condition m_condition;
++    Deque<Chunk> m_chunks WTF_GUARDED_BY_LOCK(m_lock);
++    size_t m_queuedFrames WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    Deque<Segment> m_segments WTF_GUARDED_BY_LOCK(m_lock);
++    double m_heldTime WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    double m_dropBefore WTF_GUARDED_BY_LOCK(m_lock) { -1 };
++    uint64_t m_renderedFrames WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    uint64_t m_lastRealFrameEnd WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    bool m_flushing WTF_GUARDED_BY_LOCK(m_lock) { false };
++    bool m_endOfStream WTF_GUARDED_BY_LOCK(m_lock) { false };
++    bool m_isShutDown WTF_GUARDED_BY_LOCK(m_lock) { false };
++    std::atomic<bool> m_playing { false };
++    std::atomic<bool> m_starvedWhilePlaying { false };
++    std::atomic<double> m_rate { 1 };
++    std::atomic<float> m_volume { 1 };
++    std::atomic<bool> m_muted { false };
++#if HAVE_AUDIO_SOURCE_PROVIDER_LIBAV
++    RefPtr<AudioSourceProviderLibav> m_sourceProvider WTF_GUARDED_BY_LOCK(m_lock);
++#endif
++};
++
++} // namespace WebCore
++
++#endif // ENABLE(VIDEO) && USE(LIBAV)
+diff --git a/Source/WebCore/platform/graphics/libav/LibavDecoder.cpp b/Source/WebCore/platform/graphics/libav/LibavDecoder.cpp
+new file mode 100644
+index 000000000..f9d0fbce5
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/libav/LibavDecoder.cpp
+@@ -0,0 +1,328 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavDecoder.h"
++
++#if USE(LIBAV)
++
++#include "LibavLogging.h"
++
++extern "C" {
++#include <libavcodec/avcodec.h>
++#include <libavutil/error.h>
++#include <libavutil/frame.h>
++}
++
++namespace WebCore {
++
++// This file hands raw buffers to and from the libav C API.
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++const AVCodec* LibavDecoder::findDecoder(int codecID)
++{
++    auto identifier = static_cast<AVCodecID>(codecID);
++    if (identifier == AV_CODEC_ID_AV1) {
++        // FFmpeg's native "av1" decoder only drives hardware decoders; software
++        // AV1 needs dav1d or libaom.
++        for (auto* name : { "libdav1d", "libaom-av1" }) {
++            if (auto* codec = avcodec_find_decoder_by_name(name))
++                return codec;
++        }
++        return nullptr;
++    }
++    return avcodec_find_decoder(identifier);
++}
++
++bool LibavDecoder::canDecode(int codecID)
++{
++    return findDecoder(codecID);
++}
++
++RefPtr<LibavDecoder> LibavDecoder::create(const AVCodecParameters& parameters, const Options& options, FrameCallback&& frameCallback)
++{
++    const AVCodec* codec = nullptr;
++    if (!options.decoderName.isEmpty())
++        codec = avcodec_find_decoder_by_name(makeUTF8CString(options.decoderName).legacyCStringPointer());
++    if (!codec)
++        codec = findDecoder(parameters.codec_id);
++    if (!codec) {
++        LIBAV_ERROR("LibavDecoder: no decoder for codec %s", avcodec_get_name(parameters.codec_id));
++        return nullptr;
++    }
++
++    AVCodecContext* context = avcodec_alloc_context3(codec);
++    if (!context)
++        return nullptr;
++
++    int result = avcodec_parameters_to_context(context, &parameters);
++    if (result < 0) {
++        LIBAV_ERROR("LibavDecoder: bad codec parameters: %s", LibavErrorText(result).text);
++        avcodec_free_context(&context);
++        return nullptr;
++    }
++
++    context->pkt_timebase = options.timeBase;
++    context->thread_count = options.threadCount;
++    if (options.lowDelay) {
++        context->flags |= AV_CODEC_FLAG_LOW_DELAY;
++        context->thread_type = FF_THREAD_SLICE;
++    } else
++        context->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
++
++    result = avcodec_open2(context, codec, nullptr);
++    if (result < 0) {
++        LIBAV_ERROR("LibavDecoder: cannot open decoder %s: %s", codec->name, LibavErrorText(result).text);
++        avcodec_free_context(&context);
++        return nullptr;
++    }
++
++    RefPtr decoder = adoptRef(*new LibavDecoder(context, options, WTF::move(frameCallback)));
++    decoder->start();
++    return decoder;
++}
++
++LibavDecoder::LibavDecoder(AVCodecContext* context, const Options& options, FrameCallback&& frameCallback)
++    : m_context(context)
++    , m_mediaType(context->codec_type)
++    , m_codecID(context->codec_id)
++    , m_timeBase(options.timeBase)
++    , m_codecName(String::fromLatin1(context->codec ? context->codec->name : "unknown"))
++    , m_frameCallback(WTF::move(frameCallback))
++{
++}
++
++LibavDecoder::~LibavDecoder()
++{
++    shutdown();
++    {
++        Locker locker { m_lock };
++        clearQueueLocked();
++    }
++    avcodec_free_context(&m_context);
++}
++
++void LibavDecoder::setDrainedCallback(DrainedCallback&& callback)
++{
++    Locker locker { m_lock };
++    m_drainedCallback = WTF::move(callback);
++}
++
++void LibavDecoder::setErrorCallback(ErrorCallback&& callback)
++{
++    Locker locker { m_lock };
++    m_errorCallback = WTF::move(callback);
++}
++
++void LibavDecoder::start()
++{
++    auto name = m_mediaType == AVMEDIA_TYPE_VIDEO ? "libav video decoder"_s : "libav audio decoder"_s;
++    m_thread = Thread::create(name, [this] {
++        decodeLoop();
++    });
++}
++
++void LibavDecoder::shutdown()
++{
++    RefPtr<Thread> thread;
++    {
++        Locker locker { m_lock };
++        if (!m_thread)
++            return;
++        m_shutdownRequested = true;
++        m_abortReceive = true;
++        thread = std::exchange(m_thread, nullptr);
++        m_condition.notifyAll();
++    }
++    ASSERT(&Thread::currentSingleton() != thread.get());
++    thread->waitForCompletion();
++}
++
++void LibavDecoder::clearQueueLocked()
++{
++    for (auto* packet : m_queue) {
++        if (packet)
++            av_packet_free(&packet);
++    }
++    m_queue.clear();
++    m_queuedBytes = 0;
++    m_queuedDuration = 0;
++}
++
++void LibavDecoder::send(const AVPacket* packet)
++{
++    AVPacket* copy = nullptr;
++    if (packet) {
++        copy = av_packet_alloc();
++        if (!copy || av_packet_ref(copy, packet) < 0) {
++            av_packet_free(&copy);
++            return;
++        }
++    }
++
++    Locker locker { m_lock };
++    if (m_shutdownRequested) {
++        av_packet_free(&copy);
++        return;
++    }
++    if (copy) {
++        m_queuedBytes += copy->size;
++        if (copy->duration > 0)
++            m_queuedDuration += copy->duration;
++    }
++    m_queue.append(copy);
++    m_condition.notifyAll();
++}
++
++void LibavDecoder::flush()
++{
++    Locker locker { m_lock };
++    if (!m_thread)
++        return;
++    clearQueueLocked();
++    m_flushRequested = true;
++    m_abortReceive = true;
++    m_condition.notifyAll();
++    while (m_flushRequested && !m_shutdownRequested)
++        m_condition.wait(m_lock);
++}
++
++size_t LibavDecoder::queuedPacketCount() const
++{
++    Locker locker { m_lock };
++    return m_queue.size();
++}
++
++size_t LibavDecoder::queuedBytes() const
++{
++    Locker locker { m_lock };
++    return m_queuedBytes;
++}
++
++int64_t LibavDecoder::queuedDuration() const
++{
++    Locker locker { m_lock };
++    return m_queuedDuration;
++}
++
++bool LibavDecoder::waitForQueueBelow(size_t count, Seconds timeout)
++{
++    Locker locker { m_lock };
++    auto deadline = MonotonicTime::now() + timeout;
++    while (m_queue.size() >= count && !m_shutdownRequested) {
++        if (!m_condition.waitUntil(m_lock, deadline))
++            break;
++    }
++    return m_queue.size() < count;
++}
++
++void LibavDecoder::receiveFrames(AVFrame* frame)
++{
++    while (!m_abortReceive) {
++        int result = avcodec_receive_frame(m_context, frame);
++        if (result == AVERROR(EAGAIN))
++            return;
++        if (result == AVERROR_EOF) {
++            // Drained: reset so the decoder takes packets again.
++            avcodec_flush_buffers(m_context);
++            DrainedCallback* callback = nullptr;
++            {
++                Locker locker { m_lock };
++                callback = m_drainedCallback ? &m_drainedCallback : nullptr;
++            }
++            if (callback && !m_abortReceive)
++                (*callback)();
++            return;
++        }
++        if (result < 0) {
++            LIBAV_ERROR("LibavDecoder %s: receive_frame: %s", makeUTF8CString(m_codecName).legacyCStringPointer(), LibavErrorText(result).text);
++            if (m_errorCallback)
++                m_errorCallback(result);
++            return;
++        }
++        frame->pts = frame->best_effort_timestamp;
++        m_frameCallback(*frame);
++        av_frame_unref(frame);
++    }
++}
++
++void LibavDecoder::decodeLoop()
++{
++    AVFrame* frame = av_frame_alloc();
++    RELEASE_ASSERT(frame);
++
++    while (true) {
++        AVPacket* packet = nullptr;
++        {
++            Locker locker { m_lock };
++            while (!m_shutdownRequested && !m_flushRequested && m_queue.isEmpty())
++                m_condition.wait(m_lock);
++            if (m_shutdownRequested)
++                break;
++            if (m_flushRequested) {
++                avcodec_flush_buffers(m_context);
++                m_flushRequested = false;
++                m_abortReceive = false;
++                m_condition.notifyAll();
++                continue;
++            }
++            packet = m_queue.takeFirst();
++            if (packet) {
++                m_queuedBytes -= packet->size;
++                if (packet->duration > 0)
++                    m_queuedDuration -= packet->duration;
++            }
++            // Wakes waitForQueueBelow().
++            m_condition.notifyAll();
++        }
++
++        while (true) {
++            int result = avcodec_send_packet(m_context, packet);
++            if (result == AVERROR(EAGAIN)) {
++                // The decoder wants its frames taken first.
++                receiveFrames(frame);
++                if (m_abortReceive)
++                    break;
++                continue;
++            }
++            if (result < 0 && result != AVERROR_EOF) {
++                LIBAV_ERROR("LibavDecoder %s: send_packet: %s", makeUTF8CString(m_codecName).legacyCStringPointer(), LibavErrorText(result).text);
++                if (m_errorCallback)
++                    m_errorCallback(result);
++            }
++            receiveFrames(frame);
++            break;
++        }
++        av_packet_free(&packet);
++    }
++
++    av_frame_free(&frame);
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++} // namespace WebCore
++
++#endif // USE(LIBAV)
+diff --git a/Source/WebCore/platform/graphics/libav/LibavDecoder.h b/Source/WebCore/platform/graphics/libav/LibavDecoder.h
+new file mode 100644
+index 000000000..6661974cc
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/libav/LibavDecoder.h
+@@ -0,0 +1,153 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if USE(LIBAV)
++
++#include <wtf/Condition.h>
++#include <wtf/Deque.h>
++#include <wtf/Function.h>
++#include <wtf/Lock.h>
++#include <wtf/RefPtr.h>
++#include <wtf/Seconds.h>
++#include <wtf/Threading.h>
++#include <wtf/ThreadSafeRefCounted.h>
++#include <wtf/text/WTFString.h>
++
++extern "C" {
++#include <libavutil/avutil.h>
++#include <libavutil/rational.h>
++}
++
++struct AVCodec;
++struct AVCodecContext;
++struct AVCodecParameters;
++struct AVFrame;
++struct AVPacket;
++
++namespace WebCore {
++
++// One decoder (audio or video) on its own thread: packets go in with send(),
++// frames come out through the frame callback on that thread. Used by playback,
++// MSE and WebRTC.
++//
++// Threading rules:
++// - send(), flush(), shutdown() and the queue accessors may be called from
++//   any thread except the decoder thread itself (do not call them from the
++//   callbacks).
++// - The frame callback may block (to apply backpressure), but whoever calls
++//   flush() or shutdown() must first unblock it, or they will wait for it.
++// - The owner must call shutdown() (the destructor does too) before anything
++//   the callbacks use goes away. No callback runs after shutdown() returns.
++class LibavDecoder final : public ThreadSafeRefCounted<LibavDecoder> {
++public:
++    // The frame is only valid during the call: av_frame_ref() it, or wrap it
++    // with VideoFrameLibav::create(), to keep it. frame.pts is set to the
++    // best-effort timestamp, in the time base given in Options (or
++    // AV_NOPTS_VALUE when unknown).
++    using FrameCallback = Function<void(AVFrame&)>;
++    // Called on the decoder thread when a drain (send(nullptr)) has output
++    // every frame. The decoder accepts packets again afterwards.
++    using DrainedCallback = Function<void()>;
++    // A packet the decoder rejected or failed on (AVERROR code). Decoding goes on.
++    using ErrorCallback = Function<void(int)>;
++
++    struct Options {
++        // Time base of the packets' timestamps (the stream's time_base).
++        AVRational timeBase { 1, 1000000 };
++        // 0: let libavcodec pick (one per core, frame + slice threads).
++        int threadCount { 0 };
++        // Real-time sources (WebRTC): slice threads only, no frame delay.
++        bool lowDelay { false };
++        // Force a decoder by name (e.g. "libdav1d"); empty: the default for the codec id.
++        String decoderName;
++    };
++
++    static RefPtr<LibavDecoder> create(const AVCodecParameters&, const Options&, FrameCallback&&);
++    // The decoder create() uses for a codec id: the default one, except that
++    // AV1 needs a software decoder (libdav1d, libaom-av1).
++    static const AVCodec* findDecoder(int codecID);
++    static bool canDecode(int codecID);
++    ~LibavDecoder();
++
++    void setDrainedCallback(DrainedCallback&&);
++    void setErrorCallback(ErrorCallback&&);
++
++    // Queues a new reference to the packet (the caller keeps its own).
++    // nullptr: end of stream; drain the decoder.
++    void send(const AVPacket*);
++
++    // Drops the queued packets and the codec's buffered state. When it
++    // returns, no frame from before the flush will reach the callback.
++    void flush();
++
++    // Stops and joins the thread. Idempotent.
++    void shutdown();
++
++    size_t queuedPacketCount() const;
++    size_t queuedBytes() const;
++    // Sum of the queued packets' durations, in the time base.
++    int64_t queuedDuration() const;
++    // Waits until fewer than `count` packets are queued, or the timeout.
++    // Returns whether the queue is below `count`.
++    bool waitForQueueBelow(size_t count, Seconds timeout);
++
++    AVMediaType mediaType() const { return m_mediaType; }
++    int codecID() const { return m_codecID; }
++    const String& codecName() const { return m_codecName; }
++    AVRational timeBase() const { return m_timeBase; }
++
++private:
++    LibavDecoder(AVCodecContext*, const Options&, FrameCallback&&);
++    void start();
++    void decodeLoop();
++    void receiveFrames(AVFrame*);
++    void clearQueueLocked() WTF_REQUIRES_LOCK(m_lock);
++
++    AVCodecContext* m_context { nullptr };
++    const AVMediaType m_mediaType;
++    const int m_codecID;
++    const AVRational m_timeBase;
++    String m_codecName;
++    FrameCallback m_frameCallback;
++    DrainedCallback m_drainedCallback;
++    ErrorCallback m_errorCallback;
++
++    mutable Lock m_lock;
++    Condition m_condition;
++    Deque<AVPacket*> m_queue WTF_GUARDED_BY_LOCK(m_lock);
++    size_t m_queuedBytes WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    int64_t m_queuedDuration WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    bool m_flushRequested WTF_GUARDED_BY_LOCK(m_lock) { false };
++    bool m_shutdownRequested WTF_GUARDED_BY_LOCK(m_lock) { false };
++    // Read without the lock by the receive loop to stop early on a flush.
++    std::atomic<bool> m_abortReceive { false };
++    RefPtr<Thread> m_thread;
++};
++
++} // namespace WebCore
++
++#endif // USE(LIBAV)
+diff --git a/Source/WebCore/platform/graphics/libav/LibavLogging.cpp b/Source/WebCore/platform/graphics/libav/LibavLogging.cpp
+new file mode 100644
+index 000000000..b12108595
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/libav/LibavLogging.cpp
+@@ -0,0 +1,81 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavLogging.h"
++
++#if USE(LIBAV)
++
++#include <cstdarg>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <mutex>
++
++extern "C" {
++#include <libavutil/error.h>
++#include <libavutil/log.h>
++}
++
++namespace WebCore {
++
++bool libavDebugEnabled()
++{
++    static bool enabled = [] {
++        const char* value = getenv("WEBKIT_LIBAV_DEBUG");
++        return value && *value && strcmp(value, "0");
++    }();
++    return enabled;
++}
++
++void initializeLibavLogging()
++{
++    static std::once_flag once;
++    std::call_once(once, [] {
++        av_log_set_level(libavDebugEnabled() ? AV_LOG_VERBOSE : AV_LOG_ERROR);
++    });
++}
++
++void libavLog(const char* format, ...)
++{
++    char line[1024];
++    va_list arguments;
++    va_start(arguments, format);
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++    vsnprintf(line, sizeof(line), format, arguments);
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++    va_end(arguments);
++    fprintf(stderr, "[libav] %s\n", line);
++}
++
++LibavErrorText::LibavErrorText(int error)
++{
++    text[0] = '\0';
++    av_strerror(error, text, sizeof(text));
++}
++
++} // namespace WebCore
++
++#endif // USE(LIBAV)
+diff --git a/Source/WebCore/platform/graphics/libav/LibavLogging.h b/Source/WebCore/platform/graphics/libav/LibavLogging.h
+new file mode 100644
+index 000000000..e58805e09
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/libav/LibavLogging.h
+@@ -0,0 +1,53 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if USE(LIBAV)
++
++#include <wtf/Compiler.h>
++
++namespace WebCore {
++
++// The libav engine logs to stderr: WPE builds have release logging off.
++// Errors always print; the rest only with WEBKIT_LIBAV_DEBUG=1 (which also
++// turns libav's own log up to "verbose").
++bool libavDebugEnabled();
++void libavLog(const char* format, ...) WTF_ATTRIBUTE_PRINTF(1, 2);
++// Call once before using libav: sets libav's log level from the environment.
++void initializeLibavLogging();
++
++// An AVERROR code as text, for logs: LibavErrorText(code).text
++struct LibavErrorText {
++    explicit LibavErrorText(int);
++    char text[64];
++};
++
++} // namespace WebCore
++
++#define LIBAV_LOG(...) do { if (WebCore::libavDebugEnabled()) WebCore::libavLog(__VA_ARGS__); } while (0)
++#define LIBAV_ERROR(...) WebCore::libavLog(__VA_ARGS__)
++
++#endif // USE(LIBAV)
+diff --git a/Source/WebCore/platform/graphics/libav/LibavResourceReader.cpp b/Source/WebCore/platform/graphics/libav/LibavResourceReader.cpp
+new file mode 100644
+index 000000000..f5ab5aaaf
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/libav/LibavResourceReader.cpp
+@@ -0,0 +1,578 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavResourceReader.h"
++
++#if ENABLE(VIDEO) && USE(LIBAV)
++
++#include "HTTPHeaderNames.h"
++#include "HTTPParsers.h"
++#include "LibavLogging.h"
++#include "PlatformMediaResourceLoader.h"
++#include "ResourceError.h"
++#include "ResourceRequest.h"
++#include "ResourceResponse.h"
++#include "SecurityOrigin.h"
++#include <fcntl.h>
++#include <unistd.h>
++#include <wtf/MainThread.h>
++#include <wtf/text/MakeString.h>
++#include <wtf/text/StringToIntegerConversion.h>
++
++extern "C" {
++#include <libavformat/avio.h>
++#include <libavutil/error.h>
++#include <libavutil/mem.h>
++}
++
++namespace WebCore {
++
++// This file hands raw buffers to and from the libav C API.
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++// Stop downloading when this much is buffered ahead of the reader, and
++// resume (with a range request) when it drops below the low mark.
++static constexpr uint64_t highWatermark = 32 * 1024 * 1024;
++static constexpr uint64_t lowWatermark = 8 * 1024 * 1024;
++// Keep this much behind the reader for the short backward seeks demuxers make.
++static constexpr uint64_t keepBehind = 2 * 1024 * 1024;
++// Above this much in memory, drop what is more than keepBehind behind the reader.
++static constexpr size_t maxWindow = 64 * 1024 * 1024;
++// A forward seek this close to the downloaded end waits for the data rather
++// than starting a new request.
++static constexpr uint64_t forwardSeekWaitLimit = 1024 * 1024;
++static constexpr int ioBufferSize = 64 * 1024;
++
++class LibavResourceClient final : public PlatformMediaResourceClient {
++public:
++    static Ref<LibavResourceClient> create(LibavResourceReader& reader, unsigned requestNumber)
++    {
++        return adoptRef(*new LibavResourceClient(reader, requestNumber));
++    }
++
++private:
++    LibavResourceClient(LibavResourceReader& reader, unsigned requestNumber)
++        : m_reader(reader)
++        , m_requestNumber(requestNumber)
++    {
++    }
++
++    void responseReceived(PlatformMediaResource& resource, const ResourceResponse& response, CompletionHandler<void(ShouldContinuePolicyCheck)>&& completionHandler) final
++    {
++        bool shouldContinue = m_reader->responseReceived(m_requestNumber, response, resource.didPassAccessControlCheck());
++        completionHandler(shouldContinue ? ShouldContinuePolicyCheck::Yes : ShouldContinuePolicyCheck::No);
++    }
++
++    void redirectReceived(PlatformMediaResource&, ResourceRequest&& request, const ResourceResponse& response, CompletionHandler<void(ResourceRequest&&)>&& completionHandler) final
++    {
++        m_reader->addOrigin(response.url());
++        completionHandler(WTF::move(request));
++    }
++
++    bool shouldCacheResponse(PlatformMediaResource&, const ResourceResponse&) final { return false; }
++
++    void dataReceived(PlatformMediaResource&, const SharedBuffer& data) final
++    {
++        m_reader->dataReceived(m_requestNumber, data.span());
++    }
++
++    void accessControlCheckFailed(PlatformMediaResource&, const ResourceError& error) final
++    {
++        LIBAV_ERROR("libav reader: access control check failed: %s", makeUTF8CString(error.localizedDescription()).legacyCStringPointer());
++        m_reader->loadFinished(m_requestNumber, true);
++    }
++
++    void loadFailed(PlatformMediaResource&, const ResourceError& error) final
++    {
++        if (!error.isCancellation())
++            LIBAV_ERROR("libav reader: load failed: %s", makeUTF8CString(error.localizedDescription()).legacyCStringPointer());
++        m_reader->loadFinished(m_requestNumber, !error.isCancellation());
++    }
++
++    void loadFinished(PlatformMediaResource&, const NetworkLoadMetrics&) final
++    {
++        m_reader->loadFinished(m_requestNumber, false);
++    }
++
++    const Ref<LibavResourceReader> m_reader;
++    const unsigned m_requestNumber;
++};
++
++Ref<LibavResourceReader> LibavResourceReader::create(const URL& url, RefPtr<PlatformMediaResourceLoader>&& loader, const String& referrer)
++{
++    return adoptRef(*new LibavResourceReader(url, WTF::move(loader), referrer));
++}
++
++LibavResourceReader::LibavResourceReader(const URL& url, RefPtr<PlatformMediaResourceLoader>&& loader, const String& referrer)
++    : m_url(url)
++    , m_loader(WTF::move(loader))
++    , m_referrer(referrer)
++{
++}
++
++LibavResourceReader::~LibavResourceReader()
++{
++    if (m_fileDescriptor >= 0)
++        close(m_fileDescriptor);
++    // m_resource is released here; the client holds a Ref to us, so this only
++    // runs once the resource dropped its client (on the main thread).
++}
++
++bool LibavResourceReader::open()
++{
++    ASSERT(!isMainThread());
++
++    if (m_url.protocolIsFile()) {
++        auto path = m_url.fileSystemPath();
++        m_fileDescriptor = ::open(makeUTF8CString(path).legacyCStringPointer(), O_RDONLY | O_CLOEXEC);
++        Locker locker { m_lock };
++        if (m_fileDescriptor < 0) {
++            LIBAV_ERROR("libav reader: cannot open %s", makeUTF8CString(path).legacyCStringPointer());
++            m_didFail = true;
++            return false;
++        }
++        off_t end = lseek(m_fileDescriptor, 0, SEEK_END);
++        if (end >= 0)
++            m_size = static_cast<uint64_t>(end);
++        lseek(m_fileDescriptor, 0, SEEK_SET);
++        m_isSeekable = true;
++        m_didReceiveResponse = true;
++        m_didPassAccessControlCheck = true;
++        return true;
++    }
++
++    if (!m_loader)
++        return false;
++
++    Locker locker { m_lock };
++    requestLocked(0);
++    while (!m_didReceiveResponse && !m_didFail && !m_isAborted)
++        m_condition.wait(m_lock);
++    return m_didReceiveResponse && !m_didFail && !m_isAborted;
++}
++
++AVIOContext* LibavResourceReader::createIOContext()
++{
++    auto* buffer = static_cast<unsigned char*>(av_malloc(ioBufferSize));
++    if (!buffer)
++        return nullptr;
++    AVIOContext* context = avio_alloc_context(buffer, ioBufferSize, 0, this, &LibavResourceReader::readPacket, nullptr, &LibavResourceReader::seek);
++    if (!context) {
++        av_free(buffer);
++        return nullptr;
++    }
++    {
++        Locker locker { m_lock };
++        context->seekable = m_size ? AVIO_SEEKABLE_NORMAL : 0;
++    }
++    return context;
++}
++
++void LibavResourceReader::freeIOContext(AVIOContext*& context)
++{
++    if (!context)
++        return;
++    av_freep(&context->buffer);
++    avio_context_free(&context);
++}
++
++int LibavResourceReader::readPacket(void* opaque, uint8_t* buffer, int size)
++{
++    return static_cast<LibavResourceReader*>(opaque)->read(buffer, size);
++}
++
++int64_t LibavResourceReader::seek(void* opaque, int64_t offset, int whence)
++{
++    return static_cast<LibavResourceReader*>(opaque)->seekTo(offset, whence);
++}
++
++void LibavResourceReader::abort()
++{
++    Locker locker { m_lock };
++    m_isAborted = true;
++    m_condition.notifyAll();
++}
++
++void LibavResourceReader::stop()
++{
++    ASSERT(isMainThread());
++    abort();
++    {
++        Locker locker { m_lock };
++        ++m_requestNumber;
++        m_isLoading = false;
++    }
++    cancelResourceOnMainThread();
++}
++
++std::optional<uint64_t> LibavResourceReader::size() const
++{
++    Locker locker { m_lock };
++    return m_size;
++}
++
++bool LibavResourceReader::isSeekable() const
++{
++    Locker locker { m_lock };
++    return m_isSeekable;
++}
++
++uint64_t LibavResourceReader::receivedBytes() const
++{
++    Locker locker { m_lock };
++    return m_receivedBytes;
++}
++
++bool LibavResourceReader::isFullyLoaded() const
++{
++    Locker locker { m_lock };
++    if (m_fileDescriptor >= 0)
++        return true;
++    return m_downloadedToEnd;
++}
++
++std::pair<uint64_t, uint64_t> LibavResourceReader::bufferedByteRange() const
++{
++    Locker locker { m_lock };
++    if (m_fileDescriptor >= 0)
++        return { 0, m_size.value_or(0) };
++    return { m_bufferStart, m_bufferStart + m_buffer.size() };
++}
++
++bool LibavResourceReader::didFail() const
++{
++    Locker locker { m_lock };
++    return m_didFail;
++}
++
++bool LibavResourceReader::didPassAccessControlCheck() const
++{
++    Locker locker { m_lock };
++    return m_didPassAccessControlCheck;
++}
++
++bool LibavResourceReader::isCrossOrigin(const SecurityOrigin& origin) const
++{
++    Locker locker { m_lock };
++    for (auto& responseOrigin : m_origins) {
++        if (!origin.isSameOriginDomain(responseOrigin))
++            return true;
++    }
++    return false;
++}
++
++void LibavResourceReader::addOrigin(const URL& url)
++{
++    Locker locker { m_lock };
++    m_origins.append(SecurityOrigin::create(url));
++}
++
++int LibavResourceReader::readFromFile(uint8_t* buffer, int size)
++{
++    uint64_t position;
++    {
++        Locker locker { m_lock };
++        if (m_isAborted)
++            return AVERROR_EXIT;
++        position = m_readPosition;
++    }
++    ssize_t result = pread(m_fileDescriptor, buffer, size, static_cast<off_t>(position));
++    if (result < 0)
++        return AVERROR(errno);
++    if (!result)
++        return AVERROR_EOF;
++    Locker locker { m_lock };
++    m_readPosition = position + result;
++    m_receivedBytes = std::max(m_receivedBytes, m_readPosition);
++    return static_cast<int>(result);
++}
++
++int LibavResourceReader::read(uint8_t* buffer, int size)
++{
++    if (size <= 0)
++        return 0;
++    if (m_fileDescriptor >= 0)
++        return readFromFile(buffer, size);
++
++    Locker locker { m_lock };
++    while (true) {
++        if (m_isAborted)
++            return AVERROR_EXIT;
++
++        uint64_t bufferEnd = m_bufferStart + m_buffer.size();
++        if (m_readPosition >= m_bufferStart && m_readPosition < bufferEnd) {
++            size_t offset = m_readPosition - m_bufferStart;
++            size_t count = std::min<size_t>(size, bufferEnd - m_readPosition);
++            memcpySpan(std::span<uint8_t> { buffer, count }, m_buffer.span().subspan(offset, count));
++            m_readPosition += count;
++            trimLocked();
++            // Resume a download paused by the high watermark.
++            if (m_isPausedForBuffering && bufferEnd - m_readPosition < lowWatermark && (!m_size || bufferEnd < *m_size)) {
++                m_isPausedForBuffering = false;
++                uint64_t keepStart = m_bufferStart;
++                auto keep = WTF::move(m_buffer);
++                requestLocked(bufferEnd);
++                m_bufferStart = keepStart;
++                m_buffer = WTF::move(keep);
++            }
++            return static_cast<int>(count);
++        }
++
++        if (m_size && m_readPosition >= *m_size)
++            return AVERROR_EOF;
++
++        if (m_didFail)
++            return AVERROR(EIO);
++
++        bool outsideWindow = m_readPosition < m_bufferStart || m_readPosition > bufferEnd + forwardSeekWaitLimit;
++        bool downloadStopped = !m_isLoading;
++        if (downloadStopped && m_requestFinished && m_readPosition >= bufferEnd && !m_isPausedForBuffering) {
++            // The request ran to its end: real end of stream when the size is unknown.
++            if (!m_size || bufferEnd >= *m_size)
++                return AVERROR_EOF;
++        }
++        if (outsideWindow || downloadStopped) {
++            if (!m_isSeekable && m_readPosition < m_bufferStart && m_readPosition) {
++                // Can't go back on a resource without ranges: restart from 0 and skip.
++                LIBAV_LOG("libav reader: backward seek on a non-seekable resource, reloading");
++            }
++            m_isPausedForBuffering = false;
++            requestLocked(m_readPosition);
++        }
++
++        m_condition.waitFor(m_lock, 100_ms);
++    }
++}
++
++int64_t LibavResourceReader::seekTo(int64_t offset, int whence)
++{
++    Locker locker { m_lock };
++    if (whence & AVSEEK_SIZE)
++        return m_size ? static_cast<int64_t>(*m_size) : AVERROR(ENOSYS);
++
++    int64_t base = 0;
++    switch (whence & ~AVSEEK_FORCE) {
++    case SEEK_SET:
++        base = 0;
++        break;
++    case SEEK_CUR:
++        base = static_cast<int64_t>(m_readPosition);
++        break;
++    case SEEK_END:
++        if (!m_size)
++            return AVERROR(ENOSYS);
++        base = static_cast<int64_t>(*m_size);
++        break;
++    default:
++        return AVERROR(EINVAL);
++    }
++    int64_t target = base + offset;
++    if (target < 0)
++        return AVERROR(EINVAL);
++    m_readPosition = static_cast<uint64_t>(target);
++    return target;
++}
++
++void LibavResourceReader::trimLocked()
++{
++    // Small resources stay whole in memory; big ones keep a window.
++    if (m_buffer.size() <= maxWindow || m_readPosition <= m_bufferStart + keepBehind)
++        return;
++    size_t drop = m_readPosition - keepBehind - m_bufferStart;
++    drop = std::min<size_t>(drop, m_buffer.size());
++    m_buffer.removeAt(0, drop);
++    m_bufferStart += drop;
++}
++
++void LibavResourceReader::requestLocked(uint64_t position)
++{
++    unsigned requestNumber = ++m_requestNumber;
++    m_buffer.clear();
++    m_bufferStart = position;
++    m_requestPosition = position;
++    m_bytesToSkip = 0;
++    m_isLoading = true;
++    m_requestFinished = false;
++
++    callOnMainThread([protectedThis = Ref { *this }, position, requestNumber] {
++        protectedThis->startRequestOnMainThread(position, requestNumber);
++    });
++}
++
++void LibavResourceReader::cancelResourceOnMainThread()
++{
++    ASSERT(isMainThread());
++    if (RefPtr resource = std::exchange(m_resource, nullptr)) {
++        resource->shutdown();
++        resource->setClient(nullptr);
++    }
++}
++
++void LibavResourceReader::startRequestOnMainThread(uint64_t position, unsigned requestNumber)
++{
++    ASSERT(isMainThread());
++    {
++        Locker locker { m_lock };
++        if (requestNumber != m_requestNumber || m_isAborted)
++            return;
++    }
++
++    cancelResourceOnMainThread();
++
++    ResourceRequest request { URL { m_url } };
++    request.setAllowCookies(true);
++    if (!m_referrer.isEmpty())
++        request.setHTTPReferrer(m_referrer);
++#if USE(SOUP)
++    // An encoded response would make Content-Length useless for seeking.
++    request.setAcceptEncoding(false);
++#endif
++    if (position)
++        request.setHTTPHeaderField(HTTPHeaderName::Range, makeString("bytes="_s, position, '-'));
++
++    RefPtr loader = m_loader;
++    RefPtr resource = loader ? loader->requestResource(WTF::move(request), 0) : nullptr;
++    if (!resource) {
++        LIBAV_ERROR("libav reader: the loader refused the request");
++        Locker locker { m_lock };
++        m_didFail = true;
++        m_isLoading = false;
++        m_condition.notifyAll();
++        return;
++    }
++    resource->setClient(LibavResourceClient::create(*this, requestNumber));
++    m_resource = WTF::move(resource);
++}
++
++bool LibavResourceReader::responseReceived(unsigned requestNumber, const ResourceResponse& response, bool didPassAccessControlCheck)
++{
++    ASSERT(isMainThread());
++    addOrigin(response.url());
++
++    Locker locker { m_lock };
++    if (requestNumber != m_requestNumber)
++        return false;
++
++    int status = response.httpStatusCode();
++    bool isHTTP = response.url().protocolIsInHTTPFamily();
++    if (isHTTP && status >= 400) {
++        LIBAV_ERROR("libav reader: HTTP status %d", status);
++        m_didFail = true;
++        m_isLoading = false;
++        m_condition.notifyAll();
++        return false;
++    }
++
++    m_didPassAccessControlCheck = didPassAccessControlCheck;
++
++    // Total size: Content-Range "bytes a-b/total" of a 206, else Content-Length.
++    std::optional<uint64_t> total;
++    // Blob loads answer ranges with 206 too.
++    bool isPartial = status == 206;
++    if (isPartial) {
++        auto contentRange = response.httpHeaderField(HTTPHeaderName::ContentRange);
++        auto slash = contentRange.reverseFind('/');
++        if (slash != notFound)
++            total = parseInteger<uint64_t>(StringView(contentRange).substring(slash + 1));
++    }
++    long long length = response.expectedContentLength();
++    bool encoded = response.httpHeaderFields().contains(HTTPHeaderName::ContentEncoding);
++    if (!total && length > 0 && !encoded)
++        total = isPartial ? m_requestPosition + length : static_cast<uint64_t>(length);
++    if (total)
++        m_size = total;
++
++    if (m_requestPosition && !isPartial) {
++        // The server ignored the Range: the body starts at 0.
++        m_bytesToSkip = m_requestPosition;
++        m_isSeekable = false;
++    } else if (!m_didReceiveResponse) {
++        auto acceptRanges = response.httpHeaderField(HTTPHeaderName::AcceptRanges);
++        m_isSeekable = m_size && (!isHTTP || isPartial || !equalLettersIgnoringASCIICase(acceptRanges, "none"_s));
++    }
++
++    m_didReceiveResponse = true;
++    m_condition.notifyAll();
++    return true;
++}
++
++void LibavResourceReader::dataReceived(unsigned requestNumber, std::span<const uint8_t> data)
++{
++    ASSERT(isMainThread());
++    bool shouldPause = false;
++    {
++        Locker locker { m_lock };
++        if (requestNumber != m_requestNumber)
++            return;
++        m_receivedBytes += data.size();
++        if (m_bytesToSkip) {
++            size_t skip = std::min<uint64_t>(m_bytesToSkip, data.size());
++            m_bytesToSkip -= skip;
++            data = data.subspan(skip);
++        }
++        m_buffer.append(data);
++        uint64_t bufferEnd = m_bufferStart + m_buffer.size();
++        // Only pause when we can resume with a range request.
++        if (m_isSeekable && bufferEnd > m_readPosition && bufferEnd - m_readPosition > highWatermark && (!m_size || bufferEnd < *m_size)) {
++            ++m_requestNumber;
++            m_isLoading = false;
++            m_isPausedForBuffering = true;
++            shouldPause = true;
++        }
++        m_condition.notifyAll();
++    }
++    if (shouldPause) {
++        // Not from inside the resource's own callback.
++        callOnMainThread([protectedThis = Ref { *this }, resource = m_resource] {
++            if (resource && protectedThis->m_resource == resource)
++                protectedThis->cancelResourceOnMainThread();
++        });
++    }
++}
++
++void LibavResourceReader::loadFinished(unsigned requestNumber, bool failed)
++{
++    ASSERT(isMainThread());
++    Locker locker { m_lock };
++    if (requestNumber != m_requestNumber)
++        return;
++    m_isLoading = false;
++    m_requestFinished = true;
++    if (failed)
++        m_didFail = true;
++    else {
++        if (!m_size)
++            m_size = m_bufferStart + m_buffer.size();
++        m_downloadedToEnd = !m_bufferStart;
++    }
++    m_condition.notifyAll();
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++} // namespace WebCore
++
++#endif // ENABLE(VIDEO) && USE(LIBAV)
+diff --git a/Source/WebCore/platform/graphics/libav/LibavResourceReader.h b/Source/WebCore/platform/graphics/libav/LibavResourceReader.h
+new file mode 100644
+index 000000000..be7bca368
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/libav/LibavResourceReader.h
+@@ -0,0 +1,143 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(VIDEO) && USE(LIBAV)
++
++#include <wtf/Condition.h>
++#include <wtf/HashSet.h>
++#include <wtf/Lock.h>
++#include <wtf/RefPtr.h>
++#include <wtf/ThreadSafeRefCounted.h>
++#include <wtf/URL.h>
++#include <wtf/Vector.h>
++#include <wtf/text/WTFString.h>
++
++struct AVIOContext;
++
++namespace WebCore {
++
++class PlatformMediaResource;
++class PlatformMediaResourceLoader;
++class ResourceResponse;
++class SecurityOrigin;
++class LibavResourceClient;
++
++// The bytes of a media resource for libavformat: an AVIOContext whose read
++// and seek block the demux thread while WebKit's own loader (the
++// PlatformMediaResourceLoader of the MediaPlayer, so cookies, CORS, blob: and
++// the network process all apply) feeds data on the main thread. Seeks
++// outside the buffered window become HTTP range requests. file:// URLs are
++// read directly from the file system.
++class LibavResourceReader final : public ThreadSafeRefCounted<LibavResourceReader> {
++public:
++    static Ref<LibavResourceReader> create(const URL&, RefPtr<PlatformMediaResourceLoader>&&, const String& referrer);
++    ~LibavResourceReader();
++
++    // Demux thread. Blocks until the first response (or failure); returns
++    // whether the resource can be read. Must be called before the AVIOContext is used.
++    bool open();
++    // Demux thread. The caller frees it with freeIOContext().
++    AVIOContext* createIOContext();
++    static void freeIOContext(AVIOContext*&);
++
++    // Any thread: stops loading and makes blocked and future reads fail.
++    void abort();
++    // Main thread: cancels loading, called when the player goes away.
++    void stop();
++
++    // Any thread.
++    std::optional<uint64_t> size() const;
++    bool isSeekable() const;
++    // Bytes received so far over all requests, for didLoadingProgress().
++    uint64_t receivedBytes() const;
++    // Whether the whole resource has been read into the window or the file is local.
++    bool isFullyLoaded() const;
++    // The contiguous byte range [start, end) held in memory now.
++    std::pair<uint64_t, uint64_t> bufferedByteRange() const;
++    bool didFail() const;
++    bool didPassAccessControlCheck() const;
++    bool isCrossOrigin(const SecurityOrigin&) const;
++
++private:
++    friend class LibavResourceClient;
++
++    LibavResourceReader(const URL&, RefPtr<PlatformMediaResourceLoader>&&, const String& referrer);
++
++    static int readPacket(void* opaque, uint8_t* buffer, int size);
++    static int64_t seek(void* opaque, int64_t offset, int whence);
++    int read(uint8_t*, int);
++    int64_t seekTo(int64_t offset, int whence);
++
++    // File path.
++    int readFromFile(uint8_t*, int);
++
++    // Loader path. requestLocked() dispatches a range request starting at
++    // `position` to the main thread and drops the buffered window.
++    void requestLocked(uint64_t position) WTF_REQUIRES_LOCK(m_lock);
++    void startRequestOnMainThread(uint64_t position, unsigned requestNumber);
++    void cancelResourceOnMainThread();
++    void trimLocked() WTF_REQUIRES_LOCK(m_lock);
++
++    // Client callbacks, main thread; ignored unless `requestNumber` is current.
++    bool responseReceived(unsigned requestNumber, const ResourceResponse&, bool didPassAccessControlCheck);
++    void dataReceived(unsigned requestNumber, std::span<const uint8_t>);
++    void loadFinished(unsigned requestNumber, bool failed);
++    void addOrigin(const URL&);
++
++    const URL m_url;
++    RefPtr<PlatformMediaResourceLoader> m_loader;
++    const String m_referrer;
++    RefPtr<PlatformMediaResource> m_resource; // Main thread.
++
++    int m_fileDescriptor { -1 };
++
++    mutable Lock m_lock;
++    Condition m_condition;
++    Vector<uint8_t> m_buffer WTF_GUARDED_BY_LOCK(m_lock);
++    uint64_t m_bufferStart WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    uint64_t m_readPosition WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    uint64_t m_requestPosition WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    // Bytes of a response to throw away: a server that ignored our Range header.
++    uint64_t m_bytesToSkip WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    std::optional<uint64_t> m_size WTF_GUARDED_BY_LOCK(m_lock);
++    uint64_t m_receivedBytes WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    unsigned m_requestNumber WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    bool m_isLoading WTF_GUARDED_BY_LOCK(m_lock) { false };
++    bool m_isPausedForBuffering WTF_GUARDED_BY_LOCK(m_lock) { false };
++    bool m_requestFinished WTF_GUARDED_BY_LOCK(m_lock) { false };
++    bool m_didReceiveResponse WTF_GUARDED_BY_LOCK(m_lock) { false };
++    bool m_isSeekable WTF_GUARDED_BY_LOCK(m_lock) { false };
++    bool m_didFail WTF_GUARDED_BY_LOCK(m_lock) { false };
++    bool m_downloadedToEnd WTF_GUARDED_BY_LOCK(m_lock) { false };
++    bool m_isAborted WTF_GUARDED_BY_LOCK(m_lock) { false };
++    bool m_didPassAccessControlCheck WTF_GUARDED_BY_LOCK(m_lock) { false };
++    Vector<Ref<SecurityOrigin>> m_origins WTF_GUARDED_BY_LOCK(m_lock);
++};
++
++} // namespace WebCore
++
++#endif // ENABLE(VIDEO) && USE(LIBAV)
+diff --git a/Source/WebCore/platform/graphics/libav/LibavVideoRenderer.cpp b/Source/WebCore/platform/graphics/libav/LibavVideoRenderer.cpp
+new file mode 100644
+index 000000000..9c2cae6a3
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/libav/LibavVideoRenderer.cpp
+@@ -0,0 +1,205 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LibavVideoRenderer.h"
++
++#if ENABLE(VIDEO) && USE(LIBAV)
++
++namespace WebCore {
++
++// Frames waiting for their time; more only adds latency to seeks.
++static constexpr size_t maxQueuedFrames = 6;
++// Present a frame this much before its time (the compositor adds a frame anyway).
++static constexpr double earlyPresentSeconds = 0.008;
++// Re-check the clock at least this often while waiting (the rate may change).
++static constexpr Seconds maxWait = 20_ms;
++
++Ref<LibavVideoRenderer> LibavVideoRenderer::create(ClockFunction&& clock, PresentFunction&& present)
++{
++    return adoptRef(*new LibavVideoRenderer(WTF::move(clock), WTF::move(present)));
++}
++
++LibavVideoRenderer::LibavVideoRenderer(ClockFunction&& clock, PresentFunction&& present)
++    : m_clock(WTF::move(clock))
++    , m_present(WTF::move(present))
++{
++    m_thread = Thread::create("libav video presenter"_s, [this] {
++        presentationLoop();
++    }, ThreadType::Graphics, Thread::QOS::UserInteractive);
++}
++
++LibavVideoRenderer::~LibavVideoRenderer()
++{
++    shutdown();
++}
++
++void LibavVideoRenderer::shutdown()
++{
++    RefPtr<Thread> thread;
++    {
++        Locker locker { m_lock };
++        m_stop = true;
++        m_flushing = true;
++        m_queue.clear();
++        thread = std::exchange(m_thread, nullptr);
++        m_condition.notifyAll();
++    }
++    if (thread)
++        thread->waitForCompletion();
++}
++
++void LibavVideoRenderer::push(Ref<VideoFrameLibav>&& frame, const MediaTime& duration)
++{
++    Locker locker { m_lock };
++    if (m_flushing)
++        return;
++
++    if (m_dropBefore.isValid()) {
++        // Accurate seek: skip frames that end before the target.
++        auto frameDuration = duration.isValid() && duration > MediaTime::zeroTime() ? duration : MediaTime(1, 30);
++        if (frame->presentationTime() + frameDuration <= m_dropBefore)
++            return;
++        m_dropBefore = MediaTime::invalidTime();
++    }
++
++    while (!m_flushing && m_queue.size() >= maxQueuedFrames)
++        m_condition.wait(m_lock);
++    if (m_flushing)
++        return;
++    m_queue.append({ WTF::move(frame), duration });
++    m_condition.notifyAll();
++}
++
++void LibavVideoRenderer::markEndOfStream()
++{
++    Locker locker { m_lock };
++    if (m_flushing)
++        return;
++    m_endOfStream = true;
++    m_condition.notifyAll();
++}
++
++void LibavVideoRenderer::setPlaying(bool playing)
++{
++    Locker locker { m_lock };
++    m_playing = playing;
++    m_condition.notifyAll();
++}
++
++void LibavVideoRenderer::beginFlush()
++{
++    Locker locker { m_lock };
++    m_flushing = true;
++    m_queue.clear();
++    m_endOfStream = false;
++    m_condition.notifyAll();
++}
++
++void LibavVideoRenderer::endFlush(const MediaTime& startTime)
++{
++    Locker locker { m_lock };
++    if (m_stop)
++        return;
++    m_queue.clear();
++    m_dropBefore = startTime;
++    m_endOfStream = false;
++    m_presentedSinceFlush = false;
++    ++m_flushGeneration;
++    m_flushing = false;
++    m_condition.notifyAll();
++}
++
++bool LibavVideoRenderer::isDrained() const
++{
++    Locker locker { m_lock };
++    return m_endOfStream && m_queue.isEmpty();
++}
++
++bool LibavVideoRenderer::isStarved() const
++{
++    Locker locker { m_lock };
++    return m_playing && !m_endOfStream && m_queue.isEmpty();
++}
++
++void LibavVideoRenderer::presentationLoop()
++{
++    Locker locker { m_lock };
++    while (!m_stop) {
++        if (m_flushing || m_queue.isEmpty() || (!m_playing && m_presentedSinceFlush)) {
++            m_condition.wait(m_lock);
++            continue;
++        }
++
++        // The first frame after a flush (load, seek) shows at once.
++        if (!m_presentedSinceFlush) {
++            auto queued = m_queue.takeFirst();
++            unsigned generation = m_flushGeneration;
++            m_condition.notifyAll();
++            {
++                DropLockForScope unlocker { locker };
++                m_present(WTF::move(queued.frame));
++            }
++            ++m_presentedFrames;
++            if (generation == m_flushGeneration && !m_flushing)
++                m_presentedSinceFlush = true;
++            continue;
++        }
++
++        double now;
++        {
++            DropLockForScope unlocker { locker };
++            now = m_clock().toDouble();
++        }
++        if (m_flushing || m_queue.isEmpty() || !m_playing)
++            continue;
++
++        double due = m_queue.first().frame->presentationTime().toDouble();
++        if (due - earlyPresentSeconds > now) {
++            m_condition.waitFor(m_lock, std::min(maxWait, Seconds(due - earlyPresentSeconds - now)));
++            continue;
++        }
++
++        // Late: when the next frame is due too, this one is never shown.
++        if (m_queue.size() > 1 && (++m_queue.begin())->frame->presentationTime().toDouble() <= now) {
++            m_queue.removeFirst();
++            ++m_droppedFrames;
++            m_condition.notifyAll();
++            continue;
++        }
++
++        auto queued = m_queue.takeFirst();
++        m_condition.notifyAll();
++        {
++            DropLockForScope unlocker { locker };
++            m_present(WTF::move(queued.frame));
++        }
++        ++m_presentedFrames;
++    }
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(VIDEO) && USE(LIBAV)
+diff --git a/Source/WebCore/platform/graphics/libav/LibavVideoRenderer.h b/Source/WebCore/platform/graphics/libav/LibavVideoRenderer.h
+new file mode 100644
+index 000000000..6f0a5b0c3
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/libav/LibavVideoRenderer.h
+@@ -0,0 +1,105 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(VIDEO) && USE(LIBAV)
++
++#include "VideoFrameLibav.h"
++#include <atomic>
++#include <wtf/Condition.h>
++#include <wtf/Deque.h>
++#include <wtf/Function.h>
++#include <wtf/Lock.h>
++#include <wtf/MediaTime.h>
++#include <wtf/Threading.h>
++#include <wtf/ThreadSafeRefCounted.h>
++
++namespace WebCore {
++
++// Decoded video frames, presented on time. The decoder thread push()es
++// frames (blocking while a few are queued); a presentation thread waits until
++// each frame's time on the media clock and hands it to the present callback,
++// dropping frames that are already late.
++class LibavVideoRenderer final : public ThreadSafeRefCounted<LibavVideoRenderer> {
++public:
++    using ClockFunction = Function<MediaTime()>;
++    // Presentation thread. The callback converts and posts the frame to the compositor.
++    using PresentFunction = Function<void(Ref<VideoFrameLibav>&&)>;
++
++    static Ref<LibavVideoRenderer> create(ClockFunction&&, PresentFunction&&);
++    ~LibavVideoRenderer();
++
++    // Decoder thread. `frameDuration` may be invalid.
++    void push(Ref<VideoFrameLibav>&&, const MediaTime& frameDuration);
++    void markEndOfStream();
++
++    void setPlaying(bool);
++    // Seek: beginFlush() drops the queue and unblocks push(); the decoder is
++    // flushed; endFlush() re-arms: frames ending before `startTime` are dropped
++    // and the first frame after it is presented at once, even when paused.
++    void beginFlush();
++    void endFlush(const MediaTime& startTime);
++
++    // Whether a frame was presented since the last flush (or the stream ended).
++    bool hasPresentedSinceFlush() const { return m_presentedSinceFlush || isDrained(); }
++    bool isDrained() const;
++    bool isStarved() const;
++
++    unsigned presentedFrameCount() const { return m_presentedFrames; }
++    unsigned droppedFrameCount() const { return m_droppedFrames; }
++
++    void shutdown();
++
++private:
++    LibavVideoRenderer(ClockFunction&&, PresentFunction&&);
++    void presentationLoop();
++
++    struct QueuedFrame {
++        Ref<VideoFrameLibav> frame;
++        MediaTime duration;
++    };
++
++    ClockFunction m_clock;
++    PresentFunction m_present;
++    RefPtr<Thread> m_thread;
++
++    mutable Lock m_lock;
++    Condition m_condition;
++    Deque<QueuedFrame> m_queue WTF_GUARDED_BY_LOCK(m_lock);
++    MediaTime m_dropBefore WTF_GUARDED_BY_LOCK(m_lock) { MediaTime::invalidTime() };
++    bool m_flushing WTF_GUARDED_BY_LOCK(m_lock) { false };
++    bool m_endOfStream WTF_GUARDED_BY_LOCK(m_lock) { false };
++    bool m_stop WTF_GUARDED_BY_LOCK(m_lock) { false };
++    bool m_playing WTF_GUARDED_BY_LOCK(m_lock) { false };
++    unsigned m_flushGeneration WTF_GUARDED_BY_LOCK(m_lock) { 0 };
++    std::atomic<bool> m_presentedSinceFlush { false };
++    std::atomic<unsigned> m_presentedFrames { 0 };
++    std::atomic<unsigned> m_droppedFrames { 0 };
++};
++
++} // namespace WebCore
++
++#endif // ENABLE(VIDEO) && USE(LIBAV)
+diff --git a/Source/WebCore/platform/graphics/libav/MediaPlayerPrivateLibav.cpp b/Source/WebCore/platform/graphics/libav/MediaPlayerPrivateLibav.cpp
+index ae7020ae9..c785d3355 100644
+--- a/Source/WebCore/platform/graphics/libav/MediaPlayerPrivateLibav.cpp
++++ b/Source/WebCore/platform/graphics/libav/MediaPlayerPrivateLibav.cpp
+@@ -28,20 +28,63 @@
+ 
+ #if USE(LIBAV)
+ 
+-#include "Logging.h"
++#include "GraphicsContext.h"
++#include "LibavAudioRenderer.h"
++#include "LibavDecoder.h"
++#include "LibavResourceReader.h"
++#include "LibavVideoRenderer.h"
++#include "LibavLogging.h"
+ #include "MediaPlayer.h"
++#include "NativeImage.h"
++#include "PlatformMediaResourceLoader.h"
++#include "SecurityOrigin.h"
++#include "VideoFrameLibav.h"
++#include "VideoPlaybackQualityMetrics.h"
++#include <cmath>
++#include <wtf/MainThread.h>
++#include <wtf/NeverDestroyed.h>
+ #include <wtf/TZoneMallocInlines.h>
++#include <wtf/text/StringHash.h>
++
++#if HAVE_AUDIO_SOURCE_PROVIDER_LIBAV
++#include "platform/audio/libav/AudioSourceProviderLibav.h"
++#endif
++
++#if USE(COORDINATED_GRAPHICS)
++#include "CoordinatedPlatformLayerBufferProxy.h"
++#if USE(SKIA) && !USE(TEXTURE_MAPPER)
++#include "CoordinatedPlatformLayerBufferSkiaImage.h"
++#endif
++#endif
+ 
+ extern "C" {
+ #include <libavcodec/avcodec.h>
+ #include <libavformat/avformat.h>
+ #include <libavutil/avutil.h>
++#include <libavutil/display.h>
+ }
+ 
+ namespace WebCore {
+ 
++// This file hands raw buffers to and from the libav C API.
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
+ WTF_MAKE_TZONE_ALLOCATED_IMPL(MediaPlayerPrivateLibav);
+ 
++// How often the main thread checks the pipeline (readiness, seeks, end).
++static constexpr Seconds tickInterval = 30_ms;
++// The demux thread waits once every track has this much queued.
++static constexpr size_t enoughVideoPackets = 24;
++static constexpr size_t enoughAudioPackets = 48;
++static constexpr size_t maxQueuedBytes = 16 * 1024 * 1024;
++
++struct MediaPlayerPrivateLibav::Metadata {
++    MediaTime duration;
++    bool hasVideo { false };
++    bool hasAudio { false };
++    FloatSize naturalSize;
++};
++
+ class MediaPlayerFactoryLibav final : public MediaPlayerFactory {
+     WTF_MAKE_TZONE_ALLOCATED(MediaPlayerFactoryLibav);
+     WTF_OVERRIDE_DELETE_FOR_CHECKED_PTR(MediaPlayerFactoryLibav);
+@@ -68,56 +111,1074 @@ WTF_MAKE_TZONE_ALLOCATED_IMPL(MediaPlayerFactoryLibav);
+ 
+ void MediaPlayerPrivateLibav::registerMediaEngine(MediaEngineRegistrar registrar)
+ {
+-    RELEASE_LOG(Media, "libav media engine registered: libavformat %u.%u.%u, libavcodec %u.%u.%u",
++    initializeLibavLogging();
++    LIBAV_LOG("libav media engine registered: libavformat %u.%u.%u, libavcodec %u.%u.%u%s",
+         AV_VERSION_MAJOR(avformat_version()), AV_VERSION_MINOR(avformat_version()), AV_VERSION_MICRO(avformat_version()),
+-        AV_VERSION_MAJOR(avcodec_version()), AV_VERSION_MINOR(avcodec_version()), AV_VERSION_MICRO(avcodec_version()));
++        AV_VERSION_MAJOR(avcodec_version()), AV_VERSION_MINOR(avcodec_version()), AV_VERSION_MICRO(avcodec_version()),
++        shouldRegisterBeforeOtherEngines() ? " (WEBKIT_LIBAV_MEDIA=1: preferred)" : "");
+     registrar(makeUnique<MediaPlayerFactoryLibav>());
+ }
+ 
++bool MediaPlayerPrivateLibav::shouldRegisterBeforeOtherEngines()
++{
++    static bool preferred = [] {
++        const char* value = getenv("WEBKIT_LIBAV_MEDIA");
++        return value && !strcmp(value, "1");
++    }();
++    return preferred;
++}
++
++// MIME container types and the libavformat demuxer that reads them.
++struct ContainerMapping {
++    ASCIILiteral mimeType;
++    const char* demuxer;
++};
++
++static std::span<const ContainerMapping> containerMappings()
++{
++    static constexpr std::array<ContainerMapping, 20> mappings { {
++        { "video/mp4"_s, "mp4" },
++        { "audio/mp4"_s, "mp4" },
++        { "audio/x-m4a"_s, "mp4" },
++        { "video/x-m4v"_s, "mp4" },
++        { "video/quicktime"_s, "mov" },
++        { "video/webm"_s, "matroska" },
++        { "audio/webm"_s, "matroska" },
++        { "video/x-matroska"_s, "matroska" },
++        { "audio/x-matroska"_s, "matroska" },
++        { "video/ogg"_s, "ogg" },
++        { "audio/ogg"_s, "ogg" },
++        { "application/ogg"_s, "ogg" },
++        { "audio/opus"_s, "ogg" },
++        { "audio/mpeg"_s, "mp3" },
++        { "audio/mp3"_s, "mp3" },
++        { "audio/wav"_s, "wav" },
++        { "audio/x-wav"_s, "wav" },
++        { "audio/wave"_s, "wav" },
++        { "audio/flac"_s, "flac" },
++        { "audio/aac"_s, "aac" },
++    } };
++    return mappings;
++}
++
++static bool hasDemuxer(const char* name)
++{
++    return av_find_input_format(name);
++}
++
++// RFC 6381 codec strings to libavcodec decoders.
++static std::optional<AVCodecID> codecIDForCodecString(StringView codec)
++{
++    auto startsWith = [&](ASCIILiteral prefix) {
++        return codec.startsWithIgnoringASCIICase(prefix);
++    };
++    if (startsWith("avc1"_s) || startsWith("avc3"_s))
++        return AV_CODEC_ID_H264;
++    if (startsWith("hev1"_s) || startsWith("hvc1"_s))
++        return AV_CODEC_ID_HEVC;
++    if (startsWith("vp09"_s) || equalLettersIgnoringASCIICase(codec, "vp9"_s) || startsWith("vp9."_s))
++        return AV_CODEC_ID_VP9;
++    if (startsWith("vp08"_s) || equalLettersIgnoringASCIICase(codec, "vp8"_s) || startsWith("vp8."_s))
++        return AV_CODEC_ID_VP8;
++    if (startsWith("av01"_s))
++        return AV_CODEC_ID_AV1;
++    if (equalLettersIgnoringASCIICase(codec, "theora"_s))
++        return AV_CODEC_ID_THEORA;
++    if (equalLettersIgnoringASCIICase(codec, "mp4a.69"_s) || equalLettersIgnoringASCIICase(codec, "mp4a.6b"_s) || equalLettersIgnoringASCIICase(codec, "mp4a.40.34"_s) || equalLettersIgnoringASCIICase(codec, "mp3"_s))
++        return AV_CODEC_ID_MP3;
++    if (startsWith("mp4a"_s))
++        return AV_CODEC_ID_AAC;
++    if (equalLettersIgnoringASCIICase(codec, "opus"_s))
++        return AV_CODEC_ID_OPUS;
++    if (equalLettersIgnoringASCIICase(codec, "vorbis"_s))
++        return AV_CODEC_ID_VORBIS;
++    if (equalLettersIgnoringASCIICase(codec, "flac"_s) || equalLettersIgnoringASCIICase(codec, "fLaC"_s))
++        return AV_CODEC_ID_FLAC;
++    if (equalLettersIgnoringASCIICase(codec, "1"_s))
++        return AV_CODEC_ID_PCM_S16LE;
++    if (equalLettersIgnoringASCIICase(codec, "ac-3"_s))
++        return AV_CODEC_ID_AC3;
++    if (equalLettersIgnoringASCIICase(codec, "ec-3"_s))
++        return AV_CODEC_ID_EAC3;
++    return std::nullopt;
++}
++
+ void MediaPlayerPrivateLibav::getSupportedTypes(HashSet<String>& types)
+ {
+-    // Phase 0 plays nothing, so it claims nothing.
+-    types.clear();
++    static NeverDestroyed<HashSet<String>> cache = [] {
++        HashSet<String> supported;
++        for (auto& mapping : containerMappings()) {
++            if (hasDemuxer(mapping.demuxer))
++                supported.add(mapping.mimeType);
++        }
++        return supported;
++    }();
++    types = cache.get();
+ }
+ 
+-MediaPlayer::SupportsType MediaPlayerPrivateLibav::supportsType(const MediaEngineSupportParameters&)
++MediaPlayer::SupportsType MediaPlayerPrivateLibav::supportsType(const MediaEngineSupportParameters& parameters)
+ {
+-    return MediaPlayer::SupportsType::IsNotSupported;
++    if (parameters.platformType != PlatformMediaDecodingType::FileOrHLS || !parameters.type)
++        return MediaPlayer::SupportsType::IsNotSupported;
++
++    auto& essence = parameters.type->essence();
++    const ContainerMapping* container = nullptr;
++    for (auto& mapping : containerMappings()) {
++        if (equalIgnoringASCIICase(essence, mapping.mimeType)) {
++            container = &mapping;
++            break;
++        }
++    }
++    if (!container || !hasDemuxer(container->demuxer))
++        return MediaPlayer::SupportsType::IsNotSupported;
++
++    auto codecs = parameters.type->codecs();
++    if (codecs.isEmpty())
++        return MediaPlayer::SupportsType::MayBeSupported;
++
++    for (auto& codec : codecs) {
++        auto codecID = codecIDForCodecString(StringView(codec).trim(isASCIIWhitespace<char16_t>));
++        if (!codecID || !LibavDecoder::canDecode(*codecID))
++            return MediaPlayer::SupportsType::IsNotSupported;
++    }
++    return MediaPlayer::SupportsType::IsSupported;
+ }
+ 
+ MediaPlayerPrivateLibav::MediaPlayerPrivateLibav(MediaPlayer& player)
+     : m_player(player)
++    , m_referrer(player.referrer())
++    , m_tickTimer(RunLoop::mainSingleton(), "MediaPlayerPrivateLibav::Tick"_s, this, &MediaPlayerPrivateLibav::tick)
+ {
+ }
+ 
+-MediaPlayerPrivateLibav::~MediaPlayerPrivateLibav() = default;
++MediaPlayerPrivateLibav::~MediaPlayerPrivateLibav()
++{
++    stopPipeline();
++}
+ 
+-void MediaPlayerPrivateLibav::failLoad()
++void MediaPlayerPrivateLibav::stopPipeline()
+ {
+-    m_networkState = MediaPlayer::NetworkState::FormatError;
++    ASSERT(isMainThread());
++    m_tickTimer.stop();
++    m_stopRequested = true;
++    if (m_reader)
++        m_reader->abort();
++    {
++        Locker locker { m_demuxLock };
++        m_demuxStop = true;
++        m_demuxCondition.notifyAll();
++    }
++    // Unblock decoder threads waiting in push(), then the demux thread
++    // (which may wait on a decoder flush). Before the metadata the demux
++    // thread still sets the renderers up and never waits on a decoder.
++    if (m_didReceiveMetadata) {
++        if (RefPtr renderer = m_videoRenderer)
++            renderer->beginFlush();
++        if (RefPtr renderer = m_audioRenderer)
++            renderer->beginFlush();
++    }
++    if (RefPtr thread = std::exchange(m_demuxThread, nullptr))
++        thread->waitForCompletion();
++
++    // The demux thread is gone: its objects are ours now.
++    if (RefPtr renderer = m_videoRenderer)
++        renderer->beginFlush();
++    if (RefPtr renderer = m_audioRenderer)
++        renderer->beginFlush();
++    if (RefPtr decoder = std::exchange(m_videoDecoder, nullptr))
++        decoder->shutdown();
++    if (RefPtr decoder = std::exchange(m_audioDecoder, nullptr))
++        decoder->shutdown();
++    if (RefPtr renderer = std::exchange(m_videoRenderer, nullptr))
++        renderer->shutdown();
++    if (RefPtr renderer = std::exchange(m_audioRenderer, nullptr))
++        renderer->shutdown();
++    if (m_format)
++        avformat_close_input(&m_format);
++    LibavResourceReader::freeIOContext(m_io);
++    if (RefPtr reader = std::exchange(m_reader, nullptr))
++        reader->stop();
++
++    if (auto promise = std::exchange(m_seekPromise, std::nullopt))
++        promise->reject(PlatformMediaError::Cancelled);
++
++    Locker locker { m_frameLock };
++    m_currentFrame = nullptr;
++}
++
++void MediaPlayerPrivateLibav::failLoad(MediaPlayer::NetworkState state)
++{
++    ASSERT(isMainThread());
++    m_networkState = state;
++    m_tickTimer.stop();
+     if (RefPtr player = m_player.get())
+         player->networkStateChanged();
+ }
+ 
+-void MediaPlayerPrivateLibav::load(const String&)
++void MediaPlayerPrivateLibav::setReadyState(MediaPlayer::ReadyState state)
++{
++    if (m_readyState == state)
++        return;
++    m_readyState = state;
++    if (RefPtr player = m_player.get())
++        player->readyStateChanged();
++}
++
++void MediaPlayerPrivateLibav::load(const String& urlString)
+ {
+-    failLoad();
++    ASSERT(isMainThread());
++    RefPtr player = m_player.get();
++    if (!player)
++        return;
++
++    m_url = URL { urlString };
++    if (!m_url.isValid()) {
++        failLoad(MediaPlayer::NetworkState::FormatError);
++        return;
++    }
++
++    LIBAV_LOG("libav: loading a %s: URL", makeUTF8CString(m_url.protocol().toString()).legacyCStringPointer());
++    RefPtr<PlatformMediaResourceLoader> loader;
++    if (!m_url.protocolIsFile())
++        loader = player->mediaResourceLoader();
++    m_reader = LibavResourceReader::create(m_url, WTF::move(loader), m_referrer);
++
++    m_networkState = MediaPlayer::NetworkState::Loading;
++    player->networkStateChanged();
++    setReadyState(MediaPlayer::ReadyState::HaveNothing);
++
++    m_demuxThread = Thread::create("libav demuxer"_s, [this] {
++        demuxLoop();
++    });
++    m_tickTimer.startRepeating(tickInterval);
+ }
+ 
+ #if ENABLE(MEDIA_SOURCE)
+ void MediaPlayerPrivateLibav::load(const URL&, const LoadOptions&, MediaSourcePrivateClient&)
+ {
+-    failLoad();
++    // MSE is phase 3 (platform/graphics/libav/mse).
++    failLoad(MediaPlayer::NetworkState::FormatError);
+ }
+ #endif
+ 
+ #if ENABLE(MEDIA_STREAM)
+ void MediaPlayerPrivateLibav::load(MediaStreamPrivate&)
+ {
+-    failLoad();
++    failLoad(MediaPlayer::NetworkState::FormatError);
+ }
+ #endif
+ 
++void MediaPlayerPrivateLibav::cancelLoad()
++{
++    stopPipeline();
++}
++
++void MediaPlayerPrivateLibav::postFailure(MediaPlayer::NetworkState state)
++{
++    callOnMainThread([weakThis = ThreadSafeWeakPtr { *this }, state] {
++        if (RefPtr self = weakThis.get())
++            self->failLoad(state);
++    });
++}
++
++int MediaPlayerPrivateLibav::interruptCallback(void* opaque)
++{
++    return static_cast<MediaPlayerPrivateLibav*>(opaque)->m_stopRequested ? 1 : 0;
++}
++
++static MediaTime mediaTimeFromTimestamp(int64_t timestamp, AVRational timeBase)
++{
++    if (timestamp == AV_NOPTS_VALUE)
++        return MediaTime::invalidTime();
++    return MediaTime(timestamp * timeBase.num, timeBase.den);
++}
++
++static VideoFrame::Rotation rotationForStream(const AVStream& stream)
++{
++    auto* sideData = av_packet_side_data_get(stream.codecpar->coded_side_data, stream.codecpar->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
++    if (!sideData || sideData->size < 9 * sizeof(int32_t))
++        return VideoFrame::Rotation::None;
++    double counterClockwise = av_display_rotation_get(reinterpret_cast<const int32_t*>(sideData->data));
++    if (std::isnan(counterClockwise))
++        return VideoFrame::Rotation::None;
++    int clockwise = static_cast<int>(std::lround(-counterClockwise)) % 360;
++    if (clockwise < 0)
++        clockwise += 360;
++    switch ((clockwise + 45) / 90 % 4) {
++    case 1:
++        return VideoFrame::Rotation::Right;
++    case 2:
++        return VideoFrame::Rotation::UpsideDown;
++    case 3:
++        return VideoFrame::Rotation::Left;
++    default:
++        return VideoFrame::Rotation::None;
++    }
++}
++
++bool MediaPlayerPrivateLibav::openFormat()
++{
++    m_io = m_reader->createIOContext();
++    if (!m_io)
++        return false;
++
++    m_format = avformat_alloc_context();
++    if (!m_format)
++        return false;
++    m_format->pb = m_io;
++    m_format->flags |= AVFMT_FLAG_CUSTOM_IO;
++    m_format->interrupt_callback.callback = &MediaPlayerPrivateLibav::interruptCallback;
++    m_format->interrupt_callback.opaque = this;
++
++    // The file name only helps probing (by its extension).
++    auto fileName = makeUTF8CString(m_url.lastPathComponent());
++    int result = avformat_open_input(&m_format, fileName.legacyCStringPointer(), nullptr, nullptr);
++    if (result < 0) {
++        // avformat_open_input() frees the context on failure.
++        m_format = nullptr;
++        LIBAV_ERROR("libav: cannot open the input (%d)", result);
++        return false;
++    }
++
++    result = avformat_find_stream_info(m_format, nullptr);
++    if (result < 0)
++        LIBAV_ERROR("libav: find_stream_info failed (%d), trying anyway", result);
++
++    LIBAV_LOG("libav: container %s, %u streams", m_format->iformat ? m_format->iformat->name : "?", m_format->nb_streams);
++    return true;
++}
++
++void MediaPlayerPrivateLibav::demuxLoop()
++{
++    if (!m_reader->open()) {
++        if (!m_stopRequested)
++            postFailure(MediaPlayer::NetworkState::NetworkError);
++        return;
++    }
++    if (!openFormat()) {
++        if (!m_stopRequested)
++            postFailure(MediaPlayer::NetworkState::FormatError);
++        return;
++    }
++
++    if (m_format->start_time != AV_NOPTS_VALUE && m_format->start_time > AV_TIME_BASE)
++        m_startOffset = MediaTime(m_format->start_time, AV_TIME_BASE);
++
++    m_videoStreamIndex = av_find_best_stream(m_format, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
++    m_audioStreamIndex = av_find_best_stream(m_format, AVMEDIA_TYPE_AUDIO, -1, m_videoStreamIndex, nullptr, 0);
++    if (m_videoStreamIndex >= 0 && m_format->streams[m_videoStreamIndex]->disposition & AV_DISPOSITION_ATTACHED_PIC)
++        m_videoStreamIndex = -1;
++
++    Metadata metadata;
++
++    if (m_audioStreamIndex >= 0) {
++        AVStream* stream = m_format->streams[m_audioStreamIndex];
++        if (LibavDecoder::canDecode(stream->codecpar->codec_id))
++            m_audioRenderer = LibavAudioRenderer::create(*stream->codecpar);
++        if (m_audioRenderer) {
++            auto timeBase = stream->time_base;
++            auto offset = static_cast<int64_t>(std::llround(m_startOffset.toDouble() / av_q2d(timeBase)));
++            RefPtr renderer = m_audioRenderer;
++            LibavDecoder::Options options;
++            options.timeBase = timeBase;
++            m_audioDecoder = LibavDecoder::create(*stream->codecpar, options, [renderer, timeBase, offset](AVFrame& frame) {
++                if (frame.pts != AV_NOPTS_VALUE)
++                    frame.pts -= offset;
++                renderer->push(frame, timeBase);
++            });
++            if (m_audioDecoder) {
++                m_audioDecoder->setDrainedCallback([renderer] {
++                    renderer->markEndOfStream();
++                });
++            } else {
++                m_audioRenderer->shutdown();
++                m_audioRenderer = nullptr;
++            }
++        }
++        if (!m_audioDecoder)
++            m_audioStreamIndex = -1;
++    }
++
++    if (m_videoStreamIndex >= 0) {
++        AVStream* stream = m_format->streams[m_videoStreamIndex];
++        auto* parameters = stream->codecpar;
++        if (LibavDecoder::canDecode(parameters->codec_id)) {
++            m_rotation = rotationForStream(*stream);
++            m_videoRenderer = LibavVideoRenderer::create([this] {
++                return clockTime();
++            }, [this](Ref<VideoFrameLibav>&& frame) {
++                presentFrame(WTF::move(frame));
++            });
++            auto timeBase = stream->time_base;
++            auto startOffset = m_startOffset;
++            auto rotation = m_rotation;
++            RefPtr renderer = m_videoRenderer;
++            LibavDecoder::Options options;
++            options.timeBase = timeBase;
++            m_videoDecoder = LibavDecoder::create(*parameters, options, [renderer, timeBase, startOffset, rotation](AVFrame& frame) {
++                auto time = mediaTimeFromTimestamp(frame.pts, timeBase);
++                if (!time.isValid())
++                    return;
++                Ref videoFrame = VideoFrameLibav::create(&frame, time - startOffset, rotation);
++                renderer->push(WTF::move(videoFrame), frame.duration > 0 ? mediaTimeFromTimestamp(frame.duration, timeBase) : MediaTime::invalidTime());
++            });
++            if (m_videoDecoder) {
++                m_videoDecoder->setDrainedCallback([renderer] {
++                    renderer->markEndOfStream();
++                });
++            } else {
++                m_videoRenderer->shutdown();
++                m_videoRenderer = nullptr;
++            }
++        }
++        if (m_videoDecoder) {
++            float width = parameters->width;
++            float height = parameters->height;
++            AVRational aspect = av_guess_sample_aspect_ratio(m_format, stream, nullptr);
++            if (aspect.num > 0 && aspect.den > 0)
++                width = width * aspect.num / aspect.den;
++            metadata.naturalSize = { width, height };
++            if (m_rotation == VideoFrame::Rotation::Right || m_rotation == VideoFrame::Rotation::Left)
++                metadata.naturalSize = metadata.naturalSize.transposedSize();
++        } else
++            m_videoStreamIndex = -1;
++    }
++
++    if (!m_videoDecoder && !m_audioDecoder) {
++        LIBAV_ERROR("libav: no stream that can be decoded");
++        if (!m_stopRequested)
++            postFailure(MediaPlayer::NetworkState::FormatError);
++        return;
++    }
++
++    // Drop the streams we don't play, so the demuxer skips their packets.
++    for (unsigned i = 0; i < m_format->nb_streams; ++i) {
++        if (static_cast<int>(i) != m_videoStreamIndex && static_cast<int>(i) != m_audioStreamIndex)
++            m_format->streams[i]->discard = AVDISCARD_ALL;
++    }
++
++    metadata.hasVideo = !!m_videoDecoder;
++    metadata.hasAudio = !!m_audioDecoder;
++    if (m_format->duration != AV_NOPTS_VALUE && m_format->duration > 0)
++        metadata.duration = MediaTime(m_format->duration, AV_TIME_BASE);
++    else
++        metadata.duration = MediaTime::positiveInfiniteTime();
++
++    // Arm both renderers for playback from 0 (preroll shows the first frame).
++    if (m_videoRenderer)
++        m_videoRenderer->endFlush(MediaTime::zeroTime());
++    if (m_audioRenderer)
++        m_audioRenderer->endFlush(MediaTime::zeroTime());
++
++    callOnMainThread([weakThis = ThreadSafeWeakPtr { *this }, metadata = WTF::move(metadata)]() mutable {
++        if (RefPtr self = weakThis.get())
++            self->didReceiveMetadata(WTF::move(metadata));
++    });
++
++    AVPacket* packet = av_packet_alloc();
++    bool reachedEnd = false;
++    while (true) {
++        std::optional<MediaTime> seekTarget;
++        unsigned seekGeneration = 0;
++        {
++            Locker locker { m_demuxLock };
++            if (m_demuxStop)
++                break;
++            if (m_pendingSeek) {
++                seekTarget = std::exchange(m_pendingSeek, std::nullopt);
++                seekGeneration = m_pendingSeekGeneration;
++            } else if (reachedEnd) {
++                m_demuxCondition.waitFor(m_demuxLock, 100_ms);
++                continue;
++            }
++        }
++
++        if (seekTarget) {
++            performSeek(*seekTarget, seekGeneration);
++            reachedEnd = false;
++            m_demuxReachedEnd = false;
++            continue;
++        }
++
++        if (demuxQueuesAreFull()) {
++            Locker locker { m_demuxLock };
++            if (!m_demuxStop && !m_pendingSeek)
++                m_demuxCondition.waitFor(m_demuxLock, 10_ms);
++            continue;
++        }
++
++        int result = av_read_frame(m_format, packet);
++        if (m_stopRequested || result == AVERROR_EXIT)
++            break;
++        if (result == AVERROR(EAGAIN))
++            continue;
++        if (result < 0) {
++            if (result != AVERROR_EOF)
++                LIBAV_ERROR("libav: read_frame failed (%d), ending the stream", result);
++            if (m_videoDecoder)
++                m_videoDecoder->send(nullptr);
++            if (m_audioDecoder)
++                m_audioDecoder->send(nullptr);
++            reachedEnd = true;
++            m_demuxReachedEnd = true;
++            continue;
++        }
++
++        if (packet->stream_index == m_videoStreamIndex && m_videoDecoder)
++            m_videoDecoder->send(packet);
++        else if (packet->stream_index == m_audioStreamIndex && m_audioDecoder)
++            m_audioDecoder->send(packet);
++        av_packet_unref(packet);
++    }
++    av_packet_free(&packet);
++}
++
++bool MediaPlayerPrivateLibav::demuxQueuesAreFull() const
++{
++    size_t bytes = 0;
++    bool videoEnough = true;
++    bool audioEnough = true;
++    if (m_videoDecoder) {
++        bytes += m_videoDecoder->queuedBytes();
++        videoEnough = m_videoDecoder->queuedPacketCount() >= enoughVideoPackets;
++    }
++    if (m_audioDecoder) {
++        bytes += m_audioDecoder->queuedBytes();
++        audioEnough = m_audioDecoder->queuedPacketCount() >= enoughAudioPackets;
++    }
++    return bytes >= maxQueuedBytes || (videoEnough && audioEnough);
++}
++
++void MediaPlayerPrivateLibav::performSeek(const MediaTime& target, unsigned generation)
++{
++    // The main thread already began flushing the renderers.
++    if (m_videoRenderer)
++        m_videoRenderer->beginFlush();
++    if (m_audioRenderer)
++        m_audioRenderer->beginFlush();
++    if (m_videoDecoder)
++        m_videoDecoder->flush();
++    if (m_audioDecoder)
++        m_audioDecoder->flush();
++
++    // Seek to the key frame at or before the target; the renderers drop what
++    // decodes before the target (accurate seek).
++    auto timestamp = static_cast<int64_t>(std::llround((target + m_startOffset).toDouble() * AV_TIME_BASE));
++    int result = avformat_seek_file(m_format, -1, INT64_MIN, timestamp, timestamp, 0);
++    if (result < 0)
++        result = av_seek_frame(m_format, -1, timestamp, AVSEEK_FLAG_BACKWARD);
++    if (result < 0)
++        LIBAV_ERROR("libav: seek to %f failed (%d)", target.toDouble(), result);
++
++    if (m_videoRenderer)
++        m_videoRenderer->endFlush(target);
++    if (m_audioRenderer)
++        m_audioRenderer->endFlush(target);
++    m_flushedGeneration = generation;
++}
++
++void MediaPlayerPrivateLibav::didReceiveMetadata(Metadata&& metadata)
++{
++    ASSERT(isMainThread());
++    RefPtr player = m_player.get();
++    if (!player)
++        return;
++
++    m_didReceiveMetadata = true;
++    m_hasVideo = metadata.hasVideo;
++    m_hasAudio = metadata.hasAudio;
++    m_duration = metadata.duration;
++    m_naturalSize = metadata.naturalSize;
++
++    if (RefPtr renderer = m_audioRenderer) {
++        renderer->setVolume(m_volume);
++        renderer->setMuted(m_muted);
++        renderer->setRate(m_rate);
++#if HAVE_AUDIO_SOURCE_PROVIDER_LIBAV
++        if (m_audioSourceProvider)
++            renderer->setSourceProvider(RefPtr { m_audioSourceProvider });
++#endif
++    }
++
++    LIBAV_LOG("libav: metadata: duration %f, video %d (%.0fx%.0f), audio %d", m_duration.toDouble(), m_hasVideo, m_naturalSize.width(), m_naturalSize.height(), m_hasAudio);
++
++    player->durationChanged();
++    if (m_hasVideo)
++        player->sizeChanged();
++    player->characteristicChanged();
++    if (m_hasVideo)
++        player->renderingModeChanged();
++    setReadyState(MediaPlayer::ReadyState::HaveMetadata);
++    updatePlayingState();
++}
++
++MediaTime MediaPlayerPrivateLibav::clockTime() const
++{
++    if (RefPtr renderer = m_audioRenderer)
++        return renderer->currentTime();
++
++    Locker locker { m_clockLock };
++    if (!m_clockRunning)
++        return m_clockBase;
++    double elapsed = (MonotonicTime::now() - m_clockBaseWallTime).seconds() * m_clockRate;
++    return m_clockBase + MediaTime::createWithDouble(elapsed);
++}
++
++void MediaPlayerPrivateLibav::setSystemClock(const MediaTime& time, bool running)
++{
++    Locker locker { m_clockLock };
++    m_clockBase = time;
++    m_clockBaseWallTime = MonotonicTime::now();
++    m_clockRunning = running;
++    m_clockRate = m_rate;
++}
++
++MediaTime MediaPlayerPrivateLibav::currentTime() const
++{
++    if (!m_didReceiveMetadata)
++        return MediaTime::zeroTime();
++    if (m_isSeeking)
++        return m_seekTarget;
++    if (m_isEnded && m_duration.isFinite())
++        return m_duration;
++    auto time = clockTime();
++    if (m_duration.isFinite() && time > m_duration)
++        time = m_duration;
++    return std::max(time, MediaTime::zeroTime());
++}
++
++bool MediaPlayerPrivateLibav::timeIsProgressing() const
++{
++    return !m_paused && !m_isEnded && !m_isSeeking && m_readyState >= MediaPlayer::ReadyState::HaveFutureData;
++}
++
++void MediaPlayerPrivateLibav::updatePlayingState()
++{
++    bool playing = !m_paused && !m_isEnded && !m_isSeeking && m_didReceiveMetadata;
++    if (RefPtr renderer = m_videoRenderer)
++        renderer->setPlaying(playing);
++    if (RefPtr renderer = m_audioRenderer)
++        renderer->setPlaying(playing);
++    if (!m_audioRenderer) {
++        bool wasRunning;
++        {
++            Locker locker { m_clockLock };
++            wasRunning = m_clockRunning;
++        }
++        if (wasRunning != playing)
++            setSystemClock(clockTime(), playing);
++    }
++}
++
++void MediaPlayerPrivateLibav::play()
++{
++    if (!m_paused)
++        return;
++    m_paused = false;
++    updatePlayingState();
++}
++
++void MediaPlayerPrivateLibav::pause()
++{
++    if (m_paused)
++        return;
++    // Freeze the system clock at the current time before stopping it.
++    m_paused = true;
++    updatePlayingState();
++}
++
++void MediaPlayerPrivateLibav::setRateDouble(double rate)
++{
++    // No reverse playback: zero or negative rates hold the clock.
++    if (rate <= 0) {
++        LIBAV_LOG("libav: playback rate %f is not supported", rate);
++        return;
++    }
++    if (rate == m_rate)
++        return;
++    if (!m_didReceiveMetadata) {
++        m_rate = rate;
++        return;
++    }
++    if (!m_audioRenderer) {
++        bool running;
++        {
++            Locker locker { m_clockLock };
++            running = m_clockRunning;
++        }
++        auto now = clockTime();
++        m_rate = rate;
++        setSystemClock(now, running);
++    } else {
++        m_rate = rate;
++        m_audioRenderer->setRate(rate);
++    }
++    if (RefPtr player = m_player.get())
++        player->rateChanged();
++}
++
++void MediaPlayerPrivateLibav::setVolume(float volume)
++{
++    m_volume = volume;
++    if (RefPtr renderer = m_didReceiveMetadata ? m_audioRenderer : nullptr)
++        renderer->setVolume(volume);
++}
++
++void MediaPlayerPrivateLibav::setMuted(bool muted)
++{
++    m_muted = muted;
++    if (RefPtr renderer = m_didReceiveMetadata ? m_audioRenderer : nullptr)
++        renderer->setMuted(muted);
++}
++
++MediaTime MediaPlayerPrivateLibav::maxTimeSeekable() const
++{
++    if (!m_didReceiveMetadata || !m_reader || !m_duration.isFinite())
++        return MediaTime::zeroTime();
++    if (!m_reader->isSeekable() && !m_reader->isFullyLoaded())
++        return MediaTime::zeroTime();
++    return m_duration;
++}
++
++Ref<MediaTimePromise> MediaPlayerPrivateLibav::seekToTarget(const SeekTarget& target)
++{
++    ASSERT(isMainThread());
++    if (auto previous = std::exchange(m_seekPromise, std::nullopt))
++        previous->reject(PlatformMediaError::Cancelled);
++
++    if (!m_didReceiveMetadata || !m_demuxThread)
++        return MediaTimePromise::createAndReject(PlatformMediaError::Cancelled);
++
++    auto time = std::max(target.time, MediaTime::zeroTime());
++    if (m_duration.isFinite())
++        time = std::min(time, m_duration);
++
++    LIBAV_LOG("libav: seek to %f", time.toDouble());
++    m_isSeeking = true;
++    m_isEnded = false;
++    m_seekTarget = time;
++    ++m_seekGeneration;
++
++    // Stop presenting old frames and unblock the decoders right away.
++    if (RefPtr renderer = m_videoRenderer)
++        renderer->beginFlush();
++    if (RefPtr renderer = m_audioRenderer)
++        renderer->beginFlush();
++    if (!m_audioRenderer)
++        setSystemClock(time, false);
++    updatePlayingState();
++
++    {
++        Locker locker { m_demuxLock };
++        m_pendingSeek = time;
++        m_pendingSeekGeneration = m_seekGeneration;
++        m_demuxCondition.notifyAll();
++    }
++
++    m_seekPromise.emplace(PlatformMediaError::Cancelled);
++    return m_seekPromise->promise();
++}
++
++void MediaPlayerPrivateLibav::finishSeek()
++{
++    m_isSeeking = false;
++    LIBAV_LOG("libav: seek to %f done", m_seekTarget.toDouble());
++    if (!m_audioRenderer)
++        setSystemClock(m_seekTarget, false);
++    updatePlayingState();
++    if (auto promise = std::exchange(m_seekPromise, std::nullopt))
++        promise->resolve(m_seekTarget);
++    if (RefPtr player = m_player.get())
++        player->timeChanged();
++}
++
++void MediaPlayerPrivateLibav::didEnd()
++{
++    m_isEnded = true;
++    auto now = clockTime();
++    LIBAV_LOG("libav: end of stream at %f", now.toDouble());
++    // An estimated duration can be well off: then the end is where the data
++    // ends. (Small differences are the last frame's duration; keep those.)
++    if (now.isValid() && now > MediaTime::zeroTime() && (!m_duration.isFinite() || m_duration - now > MediaTime(1, 1))) {
++        m_duration = now;
++        if (RefPtr player = m_player.get())
++            player->durationChanged();
++    }
++    updatePlayingState();
++    if (RefPtr player = m_player.get())
++        player->timeChanged();
++}
++
++void MediaPlayerPrivateLibav::tick()
++{
++    ASSERT(isMainThread());
++    if (!m_didReceiveMetadata)
++        return;
++
++    RefPtr videoRenderer = m_videoRenderer;
++    RefPtr audioRenderer = m_audioRenderer;
++    auto renderersReady = [&] {
++        bool videoReady = !videoRenderer || videoRenderer->hasPresentedSinceFlush();
++        bool audioReady = !audioRenderer || audioRenderer->hasQueuedData();
++        return videoReady && audioReady;
++    };
++
++    if (m_isSeeking) {
++        if (m_flushedGeneration == m_seekGeneration && renderersReady())
++            finishSeek();
++    } else if (m_readyState < MediaPlayer::ReadyState::HaveEnoughData && renderersReady())
++        setReadyState(MediaPlayer::ReadyState::HaveEnoughData);
++
++    if (!m_isSeeking && !m_isEnded && !m_paused && m_readyState >= MediaPlayer::ReadyState::HaveEnoughData) {
++        bool audioDone = !audioRenderer || audioRenderer->isEnded();
++        bool videoDone = !videoRenderer || videoRenderer->isDrained();
++        if (audioDone && videoDone && m_demuxReachedEnd)
++            didEnd();
++    }
++
++    if (m_networkState == MediaPlayer::NetworkState::Loading && m_reader) {
++        if (m_reader->didFail() && m_readyState < MediaPlayer::ReadyState::HaveEnoughData) {
++            failLoad(MediaPlayer::NetworkState::NetworkError);
++            return;
++        }
++        if (m_reader->isFullyLoaded()) {
++            m_networkState = MediaPlayer::NetworkState::Loaded;
++            if (RefPtr player = m_player.get())
++                player->networkStateChanged();
++        }
++    }
++}
++
++const PlatformTimeRanges& MediaPlayerPrivateLibav::buffered() const
++{
++    m_buffered.clear();
++    if (!m_didReceiveMetadata || !m_reader || !m_duration.isFinite())
++        return m_buffered;
++    if (m_reader->isFullyLoaded()) {
++        m_buffered.add(MediaTime::zeroTime(), m_duration);
++        return m_buffered;
++    }
++    auto size = m_reader->size();
++    if (!size || !*size)
++        return m_buffered;
++    // Bytes to time, assuming a constant bit rate: good enough for a progress bar.
++    auto [start, end] = m_reader->bufferedByteRange();
++    double seconds = m_duration.toDouble();
++    auto startTime = MediaTime::createWithDouble(seconds * start / *size);
++    auto endTime = MediaTime::createWithDouble(seconds * std::min<uint64_t>(end, *size) / *size);
++    if (endTime > startTime)
++        m_buffered.add(startTime, endTime);
++    return m_buffered;
++}
++
++bool MediaPlayerPrivateLibav::didLoadingProgress() const
++{
++    if (!m_reader)
++        return false;
++    auto bytes = m_reader->receivedBytes();
++    bool progressed = bytes != m_lastProgressBytes;
++    m_lastProgressBytes = bytes;
++    return progressed;
++}
++
++unsigned long long MediaPlayerPrivateLibav::totalBytes() const
++{
++    if (!m_reader)
++        return 0;
++    return m_reader->size().value_or(0);
++}
++
++bool MediaPlayerPrivateLibav::didPassCORSAccessCheck() const
++{
++    return m_reader && m_reader->didPassAccessControlCheck();
++}
++
++std::optional<bool> MediaPlayerPrivateLibav::isCrossOrigin(const SecurityOrigin& origin) const
++{
++    if (!m_reader)
++        return std::nullopt;
++    if (m_url.protocolIsFile() || m_url.protocolIsBlob() || m_url.protocolIsData())
++        return false;
++    return m_reader->isCrossOrigin(origin);
++}
++
++unsigned MediaPlayerPrivateLibav::decodedFrameCount() const
++{
++    RefPtr renderer = m_videoRenderer;
++    return renderer ? renderer->presentedFrameCount() + renderer->droppedFrameCount() : 0;
++}
++
++unsigned MediaPlayerPrivateLibav::droppedFrameCount() const
++{
++    RefPtr renderer = m_videoRenderer;
++    return renderer ? renderer->droppedFrameCount() : 0;
++}
++
++std::optional<VideoPlaybackQualityMetrics> MediaPlayerPrivateLibav::videoPlaybackQualityMetrics()
++{
++    VideoPlaybackQualityMetrics metrics;
++    metrics.totalVideoFrames = decodedFrameCount();
++    metrics.droppedVideoFrames = droppedFrameCount();
++    return metrics;
++}
++
++#if ENABLE(WEB_AUDIO)
++AudioSourceProvider* MediaPlayerPrivateLibav::audioSourceProvider()
++{
++#if HAVE_AUDIO_SOURCE_PROVIDER_LIBAV
++    if (!m_audioSourceProvider) {
++        m_audioSourceProvider = AudioSourceProviderLibav::create();
++        if (RefPtr renderer = m_didReceiveMetadata ? m_audioRenderer : nullptr)
++            renderer->setSourceProvider(RefPtr { m_audioSourceProvider });
++    }
++    return m_audioSourceProvider.get();
++#else
++    return nullptr;
++#endif
++}
++#endif
++
++// Video output.
++
++void MediaPlayerPrivateLibav::acceleratedRenderingStateChanged()
++{
++    RefPtr player = m_player.get();
++    m_canRenderingBeAccelerated = player && player->renderingCanBeAccelerated();
++}
++
++#if USE(COORDINATED_GRAPHICS)
++void MediaPlayerPrivateLibav::setPlatformLayerBufferProxy(Ref<CoordinatedPlatformLayerBufferProxy>&& proxy)
++{
++    RefPtr<VideoFrameLibav> frame;
++    {
++        Locker locker { m_frameLock };
++        m_contentsBufferProxy = WTF::move(proxy);
++        frame = m_currentFrame;
++    }
++    m_acceleratedForPresentation = true;
++    if (frame)
++        pushFrameToCompositor(*frame, true);
++}
++
++RefPtr<CoordinatedPlatformLayerBufferProxy> MediaPlayerPrivateLibav::platformLayerBufferProxy() const
++{
++    Locker locker { m_frameLock };
++    return m_contentsBufferProxy;
++}
++#endif
++
++void MediaPlayerPrivateLibav::pushFrameToCompositor(VideoFrameLibav& frame, bool isInitialBuffer)
++{
++#if USE(COORDINATED_GRAPHICS) && USE(SKIA) && !USE(TEXTURE_MAPPER)
++    RefPtr<CoordinatedPlatformLayerBufferProxy> proxy;
++    {
++        Locker locker { m_frameLock };
++        proxy = m_contentsBufferProxy;
++    }
++    if (!proxy || !proxy->isValid())
++        return;
++
++    // A raster image; the compositor uploads it. (GL/DMA-BUF zero copy is later work.)
++    auto image = frame.skiaImage();
++    if (!image)
++        return;
++
++    auto rotation = CoordinatedPlatformLayerBuffer::Rotation::None;
++    switch (frame.rotation()) {
++    case VideoFrame::Rotation::Right:
++        rotation = CoordinatedPlatformLayerBuffer::Rotation::Right;
++        break;
++    case VideoFrame::Rotation::UpsideDown:
++        rotation = CoordinatedPlatformLayerBuffer::Rotation::UpsideDown;
++        break;
++    case VideoFrame::Rotation::Left:
++        rotation = CoordinatedPlatformLayerBuffer::Rotation::Left;
++        break;
++    case VideoFrame::Rotation::None:
++        break;
++    }
++    auto alphaMode = image->isOpaque() ? CoordinatedPlatformLayerBuffer::AlphaMode::Opaque : CoordinatedPlatformLayerBuffer::AlphaMode::Unpremultiplied;
++    auto buffer = makeUnique<CoordinatedPlatformLayerBufferSkiaImage>(WTF::move(image), alphaMode, rotation);
++    if (isInitialBuffer)
++        proxy->setInitialDisplayBuffer(WTF::move(buffer));
++    else
++        proxy->setDisplayBuffer(WTF::move(buffer));
++#else
++    UNUSED_PARAM(frame);
++    UNUSED_PARAM(isInitialBuffer);
++#endif
++}
++
++void MediaPlayerPrivateLibav::presentFrame(Ref<VideoFrameLibav>&& frame)
++{
++    {
++        Locker locker { m_frameLock };
++        m_currentFrame = frame.copyRef();
++    }
++
++    pushFrameToCompositor(frame, false);
++
++    // Without the compositor (or for the first frame), the main thread repaints.
++    if (!m_repaintPending.exchange(true)) {
++        callOnMainThread([weakThis = ThreadSafeWeakPtr { *this }] {
++            RefPtr self = weakThis.get();
++            if (!self)
++                return;
++            self->m_repaintPending = false;
++            RefPtr player = self->m_player.get();
++            if (!player)
++                return;
++            if (!self->m_didSignalFirstFrame) {
++                self->m_didSignalFirstFrame = true;
++                player->firstVideoFrameAvailable();
++            }
++            RefPtr<VideoFrameLibav> current;
++            {
++                Locker locker { self->m_frameLock };
++                current = self->m_currentFrame;
++            }
++            if (current && self->m_naturalSize.isEmpty()) {
++                // The container did not say; the decoder knows.
++                FloatSize size = current->rotatedSize();
++                if (!size.isEmpty()) {
++                    self->m_naturalSize = size;
++                    player->sizeChanged();
++                }
++            }
++            if (!self->m_acceleratedForPresentation)
++                player->repaint();
++        });
++    }
++}
++
++void MediaPlayerPrivateLibav::paint(GraphicsContext& context, const FloatRect& rect)
++{
++    if (context.paintingDisabled() || rect.isEmpty())
++        return;
++    auto image = nativeImageForCurrentTime();
++    if (!image)
++        return;
++    context.drawNativeImage(*image, rect, FloatRect { { }, image->size() });
++}
++
++RefPtr<VideoFrame> MediaPlayerPrivateLibav::videoFrameForCurrentTime()
++{
++    Locker locker { m_frameLock };
++    return m_currentFrame;
++}
++
++RefPtr<NativeImage> MediaPlayerPrivateLibav::nativeImageForCurrentTime()
++{
++    RefPtr<VideoFrameLibav> frame;
++    {
++        Locker locker { m_frameLock };
++        frame = m_currentFrame;
++    }
++    return frame ? frame->nativeImage() : nullptr;
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
+ } // namespace WebCore
+ 
+ #endif // USE(LIBAV)
+diff --git a/Source/WebCore/platform/graphics/libav/MediaPlayerPrivateLibav.h b/Source/WebCore/platform/graphics/libav/MediaPlayerPrivateLibav.h
+index 65ab456e6..b8092297d 100644
+--- a/Source/WebCore/platform/graphics/libav/MediaPlayerPrivateLibav.h
++++ b/Source/WebCore/platform/graphics/libav/MediaPlayerPrivateLibav.h
+@@ -27,30 +27,61 @@
+ 
+ #if USE(LIBAV)
+ 
++#include "LibavAudioConfig.h"
+ #include "ColorSpace.h"
+ #include "MediaPlayerPrivate.h"
+ #include "PlatformTimeRanges.h"
+-#include <wtf/RefCounted.h>
++#include "VideoFrame.h"
++#include <atomic>
++#include <wtf/Condition.h>
++#include <wtf/Lock.h>
++#include <wtf/RunLoop.h>
+ #include <wtf/TZoneMalloc.h>
++#include <wtf/ThreadSafeWeakPtr.h>
++#include <wtf/Threading.h>
++#include <wtf/URL.h>
+ #include <wtf/WeakPtr.h>
+ 
++struct AVFormatContext;
++struct AVIOContext;
++
+ namespace WebCore {
+ 
+-// The media engine on FFmpeg's libav* libraries. Phase 0: the engine is
+-// registered and answers type queries, but plays nothing yet, so it claims no
+-// types and GStreamer (when built) keeps every load.
++#if HAVE_AUDIO_SOURCE_PROVIDER_LIBAV
++class AudioSourceProviderLibav;
++#endif
++class CoordinatedPlatformLayerBufferProxy;
++class LibavAudioRenderer;
++class LibavDecoder;
++class LibavResourceReader;
++class LibavVideoRenderer;
++class VideoFrameLibav;
++
++// The media engine on FFmpeg's libav* libraries, for plain <video>/<audio>
++// (progressive files). A demux thread reads the resource through WebKit's
++// loader (LibavResourceReader) with libavformat and feeds one LibavDecoder
++// per track; decoded audio goes to LibavAudioRenderer (which also drives the
++// media clock) and video to LibavVideoRenderer, which presents frames on time
++// into the compositor (CoordinatedPlatformLayerBufferProxy).
++//
++// Engine choice: the engine claims the types the linked FFmpeg can demux and
++// decode. GStreamer registers first and keeps every type it supports, unless
++// the environment variable WEBKIT_LIBAV_MEDIA=1 is set in the web process,
++// which registers this engine first (for A/B tests).
+ class MediaPlayerPrivateLibav final
+     : public MediaPlayerPrivateInterface
+-    , public RefCounted<MediaPlayerPrivateLibav> {
++    , public ThreadSafeRefCountedAndCanMakeThreadSafeWeakPtr<MediaPlayerPrivateLibav, WTF::DestructionThread::Main> {
+     WTF_MAKE_TZONE_ALLOCATED(MediaPlayerPrivateLibav);
+ public:
+-    void ref() const final { RefCounted::ref(); }
+-    void deref() const final { RefCounted::deref(); }
++    void ref() const final { ThreadSafeRefCountedAndCanMakeThreadSafeWeakPtr::ref(); }
++    void deref() const final { ThreadSafeRefCountedAndCanMakeThreadSafeWeakPtr::deref(); }
+ 
+     explicit MediaPlayerPrivateLibav(MediaPlayer&);
+     ~MediaPlayerPrivateLibav();
+ 
+     static void registerMediaEngine(MediaEngineRegistrar);
++    // Whether WEBKIT_LIBAV_MEDIA=1 asks for this engine ahead of GStreamer.
++    static bool shouldRegisterBeforeOtherEngines();
+     static void getSupportedTypes(HashSet<String>&);
+     static MediaPlayer::SupportsType supportsType(const MediaEngineSupportParameters&);
+ 
+@@ -63,34 +94,168 @@ public:
+ #if ENABLE(MEDIA_STREAM)
+     void load(MediaStreamPrivate&) final;
+ #endif
+-    void cancelLoad() final { }
++    void cancelLoad() final;
+ 
+-    void play() final { }
+-    void pause() final { }
+-    bool paused() const final { return true; }
++    void play() final;
++    void pause() final;
++    bool paused() const final { return m_paused; }
++    bool ended() const final { return m_isEnded; }
+ 
+-    FloatSize naturalSize() const final { return { }; }
+-    bool hasVideo() const final { return false; }
+-    bool hasAudio() const final { return false; }
++    FloatSize naturalSize() const final { return m_naturalSize; }
++    bool hasVideo() const final { return m_hasVideo; }
++    bool hasAudio() const final { return m_hasAudio; }
+ 
+     void setPageIsVisible(bool) final { }
+ 
+-    Ref<MediaTimePromise> seekToTarget(const SeekTarget&) final { return MediaTimePromise::createAndResolve(MediaTime::zeroTime()); }
++    MediaTime duration() const final { return m_duration; }
++    MediaTime currentTime() const final;
++    bool timeIsProgressing() const final;
++    Ref<MediaTimePromise> seekToTarget(const SeekTarget&) final;
++    MediaTime maxTimeSeekable() const final;
++
++    void setRate(float rate) final { setRateDouble(rate); }
++    void setRateDouble(double) final;
++    double rate() const final { return m_rate; }
++    void setPreservesPitch(bool) final { }
++
++    void setVolume(float) final;
++    float volume() const final { return m_volume; }
++    void setMuted(bool) final;
+ 
+     MediaPlayer::NetworkState networkState() const final { return m_networkState; }
+-    MediaPlayer::ReadyState readyState() const final { return MediaPlayer::ReadyState::HaveNothing; }
++    MediaPlayer::ReadyState readyState() const final { return m_readyState; }
+ 
+-    const PlatformTimeRanges& buffered() const final { return PlatformTimeRanges::emptyRanges(); }
+-    bool didLoadingProgress() const final { return false; }
++    const PlatformTimeRanges& buffered() const final;
++    bool didLoadingProgress() const final;
++    unsigned long long totalBytes() const final;
+ 
+-    void paint(GraphicsContext&, const FloatRect&) final { }
++    void paint(GraphicsContext&, const FloatRect&) final;
++    RefPtr<VideoFrame> videoFrameForCurrentTime() final;
++    RefPtr<NativeImage> nativeImageForCurrentTime() final;
+     ColorSpace colorSpace() final { return ColorSpace::SRGB(); }
+ 
++    bool supportsAcceleratedRendering() const final { return true; }
++    void acceleratedRenderingStateChanged() final;
++#if USE(COORDINATED_GRAPHICS)
++    void setPlatformLayerBufferProxy(Ref<CoordinatedPlatformLayerBufferProxy>&&) final;
++    RefPtr<CoordinatedPlatformLayerBufferProxy> platformLayerBufferProxy() const final;
++#endif
++
++    bool didPassCORSAccessCheck() const final;
++    std::optional<bool> isCrossOrigin(const SecurityOrigin&) const final;
++
++    unsigned decodedFrameCount() const final;
++    unsigned droppedFrameCount() const final;
++    std::optional<VideoPlaybackQualityMetrics> videoPlaybackQualityMetrics() final;
++
++    String engineDescription() const final { return "Libav"_s; }
++
++#if ENABLE(WEB_AUDIO)
++    // MediaElementAudioSourceNode; null until the audio agent's AudioSourceProviderLibav is built in.
++    AudioSourceProvider* audioSourceProvider() final;
++#endif
++
+ private:
+-    void failLoad();
++    struct Metadata;
++
++    void failLoad(MediaPlayer::NetworkState);
++    void setReadyState(MediaPlayer::ReadyState);
++    void stopPipeline();
++
++    // Demux thread.
++    void demuxLoop();
++    bool openFormat();
++    bool demuxQueuesAreFull() const;
++    void performSeek(const MediaTime&, unsigned generation);
++    static int interruptCallback(void*);
++    void postFailure(MediaPlayer::NetworkState);
++
++    // Main thread.
++    void didReceiveMetadata(Metadata&&);
++    void tick();
++    void finishSeek();
++    void didEnd();
++    void updatePlayingState();
++
++    // Any thread: the media clock (audio output position, or the system clock).
++    MediaTime clockTime() const;
++    void setSystemClock(const MediaTime&, bool running);
++
++    // Presentation thread.
++    void presentFrame(Ref<VideoFrameLibav>&&);
++    void pushFrameToCompositor(VideoFrameLibav&, bool isInitialBuffer);
+ 
+     ThreadSafeWeakPtr<MediaPlayer> m_player;
++    URL m_url;
++    String m_referrer;
++    RefPtr<LibavResourceReader> m_reader;
++    RunLoop::Timer m_tickTimer;
++
++    // State seen by WebKit (main thread).
+     MediaPlayer::NetworkState m_networkState { MediaPlayer::NetworkState::Empty };
++    MediaPlayer::ReadyState m_readyState { MediaPlayer::ReadyState::HaveNothing };
++    bool m_paused { true };
++    bool m_isEnded { false };
++    bool m_hasVideo { false };
++    bool m_hasAudio { false };
++    bool m_didReceiveMetadata { false };
++    bool m_isSeeking { false };
++    bool m_canRenderingBeAccelerated { false };
++    MediaTime m_seekTarget;
++    MediaTime m_duration { MediaTime::invalidTime() };
++    FloatSize m_naturalSize;
++    double m_rate { 1 };
++    float m_volume { 1 };
++    bool m_muted { false };
++    std::optional<MediaTimePromise::AutoRejectProducer> m_seekPromise;
++    mutable PlatformTimeRanges m_buffered;
++    mutable uint64_t m_lastProgressBytes { 0 };
++
++    // Set by the demux thread before the metadata goes to the main thread,
++    // then constant until stopPipeline().
++    RefPtr<LibavVideoRenderer> m_videoRenderer;
++    RefPtr<LibavAudioRenderer> m_audioRenderer;
++    VideoFrame::Rotation m_rotation { VideoFrame::Rotation::None };
++    MediaTime m_startOffset { MediaTime::zeroTime() };
++
++    // Demux thread state.
++    RefPtr<Thread> m_demuxThread;
++    AVFormatContext* m_format { nullptr };
++    AVIOContext* m_io { nullptr };
++    RefPtr<LibavDecoder> m_videoDecoder;
++    RefPtr<LibavDecoder> m_audioDecoder;
++    int m_videoStreamIndex { -1 };
++    int m_audioStreamIndex { -1 };
++
++    mutable Lock m_demuxLock;
++    Condition m_demuxCondition;
++    bool m_demuxStop WTF_GUARDED_BY_LOCK(m_demuxLock) { false };
++    std::optional<MediaTime> m_pendingSeek WTF_GUARDED_BY_LOCK(m_demuxLock);
++    unsigned m_pendingSeekGeneration WTF_GUARDED_BY_LOCK(m_demuxLock) { 0 };
++    std::atomic<bool> m_stopRequested { false };
++    std::atomic<unsigned> m_flushedGeneration { 0 };
++    std::atomic<bool> m_demuxReachedEnd { false };
++    unsigned m_seekGeneration { 0 }; // Main thread.
++
++    // System clock, used when there is no audio.
++    mutable Lock m_clockLock;
++    MediaTime m_clockBase WTF_GUARDED_BY_LOCK(m_clockLock) { MediaTime::zeroTime() };
++    MonotonicTime m_clockBaseWallTime WTF_GUARDED_BY_LOCK(m_clockLock);
++    bool m_clockRunning WTF_GUARDED_BY_LOCK(m_clockLock) { false };
++    double m_clockRate WTF_GUARDED_BY_LOCK(m_clockLock) { 1 };
++
++    // Presented frame and the compositor.
++    mutable Lock m_frameLock;
++    RefPtr<VideoFrameLibav> m_currentFrame WTF_GUARDED_BY_LOCK(m_frameLock);
++    RefPtr<CoordinatedPlatformLayerBufferProxy> m_contentsBufferProxy WTF_GUARDED_BY_LOCK(m_frameLock);
++    std::atomic<bool> m_repaintPending { false };
++    std::atomic<bool> m_acceleratedForPresentation { false };
++    bool m_didSignalFirstFrame { false };
++#if ENABLE(WEB_AUDIO)
++#if HAVE_AUDIO_SOURCE_PROVIDER_LIBAV
++    RefPtr<AudioSourceProviderLibav> m_audioSourceProvider;
++#endif
++#endif
+ };
+ 
+ } // namespace WebCore
+diff --git a/Source/WebCore/platform/graphics/libav/VideoFrameLibav.cpp b/Source/WebCore/platform/graphics/libav/VideoFrameLibav.cpp
+new file mode 100644
+index 000000000..722a68043
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/libav/VideoFrameLibav.cpp
+@@ -0,0 +1,433 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "VideoFrameLibav.h"
++
++#if ENABLE(VIDEO) && USE(LIBAV)
++
++#include "LibavLogging.h"
++#include "NativeImage.h"
++#include <wtf/Scope.h>
++#include <wtf/StdLibExtras.h>
++
++WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_BEGIN
++#include <skia/core/SkColorSpace.h>
++#include <skia/core/SkData.h>
++#include <skia/core/SkImageInfo.h>
++WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_END
++
++extern "C" {
++#include <libavutil/frame.h>
++#include <libavutil/imgutils.h>
++#include <libavutil/pixdesc.h>
++#include <libswscale/swscale.h>
++}
++
++namespace WebCore {
++
++// This file hands raw buffers to and from the libav C API.
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++namespace {
++
++// One cached scaler per thread: sws_getCachedContext() only rebuilds it when
++// the sizes or formats change, which they rarely do within one stream.
++class ThreadScaler {
++public:
++    ~ThreadScaler()
++    {
++        if (m_context)
++            sws_freeContext(m_context);
++    }
++
++    // Converts `source` into the planes `destination`/`destinationStrides`
++    // of format `destinationFormat` at the same size.
++    bool convert(const AVFrame& source, AVPixelFormat destinationFormat, uint8_t* const destination[4], const int destinationStrides[4])
++    {
++        auto sourceFormat = static_cast<AVPixelFormat>(source.format);
++        m_context = sws_getCachedContext(m_context, source.width, source.height, sourceFormat,
++            source.width, source.height, destinationFormat, SWS_BILINEAR, nullptr, nullptr, nullptr);
++        if (!m_context)
++            return false;
++
++        // Tell libswscale which YUV matrix and range the frame uses; it
++        // assumes BT.601 limited range otherwise.
++        int colorspace = SWS_CS_DEFAULT;
++        switch (source.colorspace) {
++        case AVCOL_SPC_BT709:
++            colorspace = SWS_CS_ITU709;
++            break;
++        case AVCOL_SPC_FCC:
++            colorspace = SWS_CS_FCC;
++            break;
++        case AVCOL_SPC_SMPTE240M:
++            colorspace = SWS_CS_SMPTE240M;
++            break;
++        case AVCOL_SPC_BT2020_NCL:
++        case AVCOL_SPC_BT2020_CL:
++            colorspace = SWS_CS_BT2020;
++            break;
++        case AVCOL_SPC_BT470BG:
++        case AVCOL_SPC_SMPTE170M:
++            colorspace = SWS_CS_ITU601;
++            break;
++        default:
++            // Unspecified: HD sizes are almost always BT.709.
++            colorspace = source.height >= 720 ? SWS_CS_ITU709 : SWS_CS_ITU601;
++            break;
++        }
++        bool sourceFullRange = source.color_range == AVCOL_RANGE_JPEG
++            || sourceFormat == AV_PIX_FMT_YUVJ420P || sourceFormat == AV_PIX_FMT_YUVJ422P || sourceFormat == AV_PIX_FMT_YUVJ444P;
++        auto* sourceDescriptor = av_pix_fmt_desc_get(sourceFormat);
++        auto* destinationDescriptor = av_pix_fmt_desc_get(destinationFormat);
++        bool destinationIsRGB = destinationDescriptor && (destinationDescriptor->flags & AV_PIX_FMT_FLAG_RGB);
++        if (sourceDescriptor && !(sourceDescriptor->flags & AV_PIX_FMT_FLAG_RGB)) {
++            const int* coefficients = sws_getCoefficients(colorspace);
++            // Destination YUV keeps the source matrix; RGB is always full range.
++            sws_setColorspaceDetails(m_context, coefficients, sourceFullRange, coefficients, destinationIsRGB ? 1 : sourceFullRange, 0, 1 << 16, 1 << 16);
++        }
++
++        int lines = sws_scale(m_context, source.data, source.linesize, 0, source.height, destination, destinationStrides);
++        return lines > 0;
++    }
++
++private:
++    SwsContext* m_context { nullptr };
++};
++
++ThreadScaler& threadScaler()
++{
++    static thread_local ThreadScaler scaler;
++    return scaler;
++}
++
++bool formatHasAlpha(int format)
++{
++    auto* descriptor = av_pix_fmt_desc_get(static_cast<AVPixelFormat>(format));
++    return descriptor && (descriptor->flags & AV_PIX_FMT_FLAG_ALPHA);
++}
++
++std::optional<AVPixelFormat> avPixelFormat(VideoPixelFormat format)
++{
++    switch (format) {
++    case VideoPixelFormat::I420:
++        return AV_PIX_FMT_YUV420P;
++    case VideoPixelFormat::I420P10:
++        return AV_PIX_FMT_YUV420P10LE;
++    case VideoPixelFormat::I420P12:
++        return AV_PIX_FMT_YUV420P12LE;
++    case VideoPixelFormat::I420A:
++        return AV_PIX_FMT_YUVA420P;
++    case VideoPixelFormat::I420AP10:
++        return AV_PIX_FMT_YUVA420P10LE;
++    case VideoPixelFormat::I420AP12:
++        return std::nullopt;
++    case VideoPixelFormat::I422:
++        return AV_PIX_FMT_YUV422P;
++    case VideoPixelFormat::I422P10:
++        return AV_PIX_FMT_YUV422P10LE;
++    case VideoPixelFormat::I422P12:
++        return AV_PIX_FMT_YUV422P12LE;
++    case VideoPixelFormat::I422A:
++        return AV_PIX_FMT_YUVA422P;
++    case VideoPixelFormat::I422AP10:
++        return AV_PIX_FMT_YUVA422P10LE;
++    case VideoPixelFormat::I422AP12:
++        return AV_PIX_FMT_YUVA422P12LE;
++    case VideoPixelFormat::I444:
++        return AV_PIX_FMT_YUV444P;
++    case VideoPixelFormat::I444P10:
++        return AV_PIX_FMT_YUV444P10LE;
++    case VideoPixelFormat::I444P12:
++        return AV_PIX_FMT_YUV444P12LE;
++    case VideoPixelFormat::I444A:
++        return AV_PIX_FMT_YUVA444P;
++    case VideoPixelFormat::I444AP10:
++        return AV_PIX_FMT_YUVA444P10LE;
++    case VideoPixelFormat::I444AP12:
++        return AV_PIX_FMT_YUVA444P12LE;
++    case VideoPixelFormat::NV12:
++        return AV_PIX_FMT_NV12;
++    case VideoPixelFormat::RGBA:
++        return AV_PIX_FMT_RGBA;
++    case VideoPixelFormat::RGBX:
++        return AV_PIX_FMT_RGB0;
++    case VideoPixelFormat::BGRA:
++        return AV_PIX_FMT_BGRA;
++    case VideoPixelFormat::BGRX:
++        return AV_PIX_FMT_BGR0;
++    }
++    return std::nullopt;
++}
++
++} // namespace
++
++PlatformVideoColorSpace VideoFrameLibav::colorSpaceFromFrame(const AVFrame* frame)
++{
++    PlatformVideoColorSpace colorSpace;
++    if (!frame)
++        return colorSpace;
++
++    switch (frame->color_primaries) {
++    case AVCOL_PRI_BT709: colorSpace.primaries = PlatformVideoColorPrimaries::Bt709; break;
++    case AVCOL_PRI_BT470M: colorSpace.primaries = PlatformVideoColorPrimaries::Bt470m; break;
++    case AVCOL_PRI_BT470BG: colorSpace.primaries = PlatformVideoColorPrimaries::Bt470bg; break;
++    case AVCOL_PRI_SMPTE170M: colorSpace.primaries = PlatformVideoColorPrimaries::Smpte170m; break;
++    case AVCOL_PRI_SMPTE240M: colorSpace.primaries = PlatformVideoColorPrimaries::Smpte240m; break;
++    case AVCOL_PRI_FILM: colorSpace.primaries = PlatformVideoColorPrimaries::Film; break;
++    case AVCOL_PRI_BT2020: colorSpace.primaries = PlatformVideoColorPrimaries::Bt2020; break;
++    case AVCOL_PRI_SMPTE428: colorSpace.primaries = PlatformVideoColorPrimaries::SmpteSt4281; break;
++    case AVCOL_PRI_SMPTE431: colorSpace.primaries = PlatformVideoColorPrimaries::SmpteRp431; break;
++    case AVCOL_PRI_SMPTE432: colorSpace.primaries = PlatformVideoColorPrimaries::SmpteEg432; break;
++    case AVCOL_PRI_EBU3213: colorSpace.primaries = PlatformVideoColorPrimaries::JedecP22Phosphors; break;
++    default: break;
++    }
++
++    switch (frame->color_trc) {
++    case AVCOL_TRC_BT709: colorSpace.transfer = PlatformVideoTransferCharacteristics::Bt709; break;
++    case AVCOL_TRC_GAMMA22: colorSpace.transfer = PlatformVideoTransferCharacteristics::Gamma22curve; break;
++    case AVCOL_TRC_GAMMA28: colorSpace.transfer = PlatformVideoTransferCharacteristics::Gamma28curve; break;
++    case AVCOL_TRC_SMPTE170M: colorSpace.transfer = PlatformVideoTransferCharacteristics::Smpte170m; break;
++    case AVCOL_TRC_SMPTE240M: colorSpace.transfer = PlatformVideoTransferCharacteristics::Smpte240m; break;
++    case AVCOL_TRC_LINEAR: colorSpace.transfer = PlatformVideoTransferCharacteristics::Linear; break;
++    case AVCOL_TRC_LOG: colorSpace.transfer = PlatformVideoTransferCharacteristics::Log; break;
++    case AVCOL_TRC_LOG_SQRT: colorSpace.transfer = PlatformVideoTransferCharacteristics::LogSqrt; break;
++    case AVCOL_TRC_IEC61966_2_4: colorSpace.transfer = PlatformVideoTransferCharacteristics::Iec6196624; break;
++    case AVCOL_TRC_BT1361_ECG: colorSpace.transfer = PlatformVideoTransferCharacteristics::Bt1361ExtendedColourGamut; break;
++    case AVCOL_TRC_IEC61966_2_1: colorSpace.transfer = PlatformVideoTransferCharacteristics::Iec6196621; break;
++    case AVCOL_TRC_BT2020_10: colorSpace.transfer = PlatformVideoTransferCharacteristics::Bt2020_10bit; break;
++    case AVCOL_TRC_BT2020_12: colorSpace.transfer = PlatformVideoTransferCharacteristics::Bt2020_12bit; break;
++    case AVCOL_TRC_SMPTE2084: colorSpace.transfer = PlatformVideoTransferCharacteristics::SmpteSt2084; break;
++    case AVCOL_TRC_SMPTE428: colorSpace.transfer = PlatformVideoTransferCharacteristics::SmpteSt4281; break;
++    case AVCOL_TRC_ARIB_STD_B67: colorSpace.transfer = PlatformVideoTransferCharacteristics::AribStdB67Hlg; break;
++    default: break;
++    }
++
++    switch (frame->colorspace) {
++    case AVCOL_SPC_RGB: colorSpace.matrix = PlatformVideoMatrixCoefficients::Rgb; break;
++    case AVCOL_SPC_BT709: colorSpace.matrix = PlatformVideoMatrixCoefficients::Bt709; break;
++    case AVCOL_SPC_FCC: colorSpace.matrix = PlatformVideoMatrixCoefficients::Fcc; break;
++    case AVCOL_SPC_BT470BG: colorSpace.matrix = PlatformVideoMatrixCoefficients::Bt470bg; break;
++    case AVCOL_SPC_SMPTE170M: colorSpace.matrix = PlatformVideoMatrixCoefficients::Smpte170m; break;
++    case AVCOL_SPC_SMPTE240M: colorSpace.matrix = PlatformVideoMatrixCoefficients::Smpte240m; break;
++    case AVCOL_SPC_YCGCO: colorSpace.matrix = PlatformVideoMatrixCoefficients::YCgCo; break;
++    case AVCOL_SPC_BT2020_NCL: colorSpace.matrix = PlatformVideoMatrixCoefficients::Bt2020NonconstantLuminance; break;
++    case AVCOL_SPC_BT2020_CL: colorSpace.matrix = PlatformVideoMatrixCoefficients::Bt2020ConstantLuminance; break;
++    default: break;
++    }
++
++    if (frame->color_range == AVCOL_RANGE_JPEG)
++        colorSpace.fullRange = true;
++    else if (frame->color_range == AVCOL_RANGE_MPEG)
++        colorSpace.fullRange = false;
++
++    return colorSpace;
++}
++
++Ref<VideoFrameLibav> VideoFrameLibav::create(AVFrame* frame, MediaTime presentationTime, VideoFrame::Rotation rotation, bool isMirrored)
++{
++    return adoptRef(*new VideoFrameLibav(frame, presentationTime, rotation, isMirrored, colorSpaceFromFrame(frame)));
++}
++
++VideoFrameLibav::VideoFrameLibav(AVFrame* frame, MediaTime presentationTime, Rotation rotation, bool isMirrored, PlatformVideoColorSpace&& colorSpace)
++    : VideoFrame(presentationTime, isMirrored, rotation, WTF::move(colorSpace))
++    , m_frame(av_frame_alloc())
++{
++    RELEASE_ASSERT(m_frame);
++    if (frame && av_frame_ref(m_frame, frame) < 0)
++        LIBAV_ERROR("VideoFrameLibav: av_frame_ref failed");
++    m_presentationSize = { m_frame->width, m_frame->height };
++}
++
++VideoFrameLibav::~VideoFrameLibav()
++{
++    av_frame_free(&m_frame);
++}
++
++uint32_t VideoFrameLibav::pixelFormat() const
++{
++    return static_cast<uint32_t>(m_frame->format);
++}
++
++std::optional<VideoPixelFormat> VideoFrameLibav::videoPixelFormat(bool shouldDiscardAlpha) const
++{
++    switch (m_frame->format) {
++    case AV_PIX_FMT_YUV420P:
++    case AV_PIX_FMT_YUVJ420P:
++        return VideoPixelFormat::I420;
++    case AV_PIX_FMT_YUVA420P:
++        return shouldDiscardAlpha ? VideoPixelFormat::I420 : VideoPixelFormat::I420A;
++    case AV_PIX_FMT_YUV422P:
++    case AV_PIX_FMT_YUVJ422P:
++        return VideoPixelFormat::I422;
++    case AV_PIX_FMT_YUV444P:
++    case AV_PIX_FMT_YUVJ444P:
++        return VideoPixelFormat::I444;
++    case AV_PIX_FMT_YUV420P10LE:
++        return VideoPixelFormat::I420P10;
++    case AV_PIX_FMT_YUV420P12LE:
++        return VideoPixelFormat::I420P12;
++    case AV_PIX_FMT_YUV422P10LE:
++        return VideoPixelFormat::I422P10;
++    case AV_PIX_FMT_YUV422P12LE:
++        return VideoPixelFormat::I422P12;
++    case AV_PIX_FMT_YUV444P10LE:
++        return VideoPixelFormat::I444P10;
++    case AV_PIX_FMT_YUV444P12LE:
++        return VideoPixelFormat::I444P12;
++    case AV_PIX_FMT_NV12:
++        return VideoPixelFormat::NV12;
++    case AV_PIX_FMT_RGBA:
++        return shouldDiscardAlpha ? VideoPixelFormat::RGBX : VideoPixelFormat::RGBA;
++    case AV_PIX_FMT_RGB0:
++        return VideoPixelFormat::RGBX;
++    case AV_PIX_FMT_BGRA:
++        return shouldDiscardAlpha ? VideoPixelFormat::BGRX : VideoPixelFormat::BGRA;
++    case AV_PIX_FMT_BGR0:
++        return VideoPixelFormat::BGRX;
++    default:
++        return std::nullopt;
++    }
++}
++
++bool VideoFrameLibav::libavIs10bits() const
++{
++    auto* descriptor = av_pix_fmt_desc_get(static_cast<AVPixelFormat>(m_frame->format));
++    return descriptor && descriptor->comp[0].depth == 10;
++}
++
++Ref<VideoFrame> VideoFrameLibav::clone()
++{
++    Ref frame = adoptRef(*new VideoFrameLibav(m_frame, presentationTime(), rotation(), isMirrored(), PlatformVideoColorSpace { colorSpace() }));
++    frame->m_shouldIgnoreAlpha = m_shouldIgnoreAlpha;
++    return frame;
++}
++
++sk_sp<SkImage> VideoFrameLibav::skiaImage() const
++{
++    Locker locker { m_imageLock };
++    if (m_image)
++        return m_image;
++
++    int width = m_frame->width;
++    int height = m_frame->height;
++    if (width <= 0 || height <= 0 || !m_frame->data[0])
++        return nullptr;
++
++    bool hasAlpha = formatHasAlpha(m_frame->format) && !m_shouldIgnoreAlpha;
++    auto destinationFormat = hasAlpha ? AV_PIX_FMT_RGBA : AV_PIX_FMT_RGB0;
++    size_t stride = static_cast<size_t>(width) * 4;
++    auto data = SkData::MakeUninitialized(stride * height);
++    if (!data)
++        return nullptr;
++
++    uint8_t* planes[4] = { static_cast<uint8_t*>(data->writable_data()), nullptr, nullptr, nullptr };
++    int strides[4] = { static_cast<int>(stride), 0, 0, 0 };
++    if (m_frame->format == destinationFormat)
++        av_image_copy_plane(planes[0], strides[0], m_frame->data[0], m_frame->linesize[0], width * 4, height);
++    else if (!threadScaler().convert(*m_frame, destinationFormat, planes, strides))
++        return nullptr;
++
++    auto info = SkImageInfo::Make(width, height, kRGBA_8888_SkColorType, hasAlpha ? kUnpremul_SkAlphaType : kOpaque_SkAlphaType, SkColorSpace::MakeSRGB());
++    m_image = SkImages::RasterFromData(info, WTF::move(data), stride);
++    return m_image;
++}
++
++RefPtr<NativeImage> VideoFrameLibav::nativeImage() const
++{
++    auto image = skiaImage();
++    if (!image)
++        return nullptr;
++    return NativeImage::create(WTF::move(image));
++}
++
++void VideoFrameLibav::libavCopyTo(std::span<uint8_t> destination, VideoPixelFormat format, Vector<ComputedPlaneLayout>&& layouts, CopyCallback&& callback)
++{
++    auto destinationFormat = avPixelFormat(format);
++    if (!destinationFormat || !m_frame->data[0]) {
++        callback({ });
++        return;
++    }
++
++    // Get the frame in the destination format first, then copy the rectangle.
++    AVFrame* source = m_frame;
++    AVFrame* converted = nullptr;
++    auto cleanup = makeScopeExit([&] {
++        if (converted)
++            av_frame_free(&converted);
++    });
++    if (m_frame->format != *destinationFormat) {
++        converted = av_frame_alloc();
++        if (!converted) {
++            callback({ });
++            return;
++        }
++        converted->format = *destinationFormat;
++        converted->width = m_frame->width;
++        converted->height = m_frame->height;
++        if (av_frame_get_buffer(converted, 0) < 0 || !threadScaler().convert(*m_frame, *destinationFormat, converted->data, converted->linesize)) {
++            callback({ });
++            return;
++        }
++        source = converted;
++    }
++
++    int planeCount = av_pix_fmt_count_planes(*destinationFormat);
++    auto* descriptor = av_pix_fmt_desc_get(*destinationFormat);
++    if (planeCount <= 0 || !descriptor || layouts.size() < static_cast<size_t>(planeCount)) {
++        callback({ });
++        return;
++    }
++
++    Vector<PlaneLayout> planeLayouts;
++    for (int plane = 0; plane < planeCount; ++plane) {
++        auto& layout = layouts[plane];
++        bool isChroma = plane == 1 || plane == 2;
++        size_t planeHeight = isChroma ? AV_CEIL_RSHIFT(source->height, descriptor->log2_chroma_h) : source->height;
++        size_t sourceStride = source->linesize[plane] > 0 ? source->linesize[plane] : 0;
++        if (layout.sourceTop + layout.sourceHeight > planeHeight || layout.sourceLeftBytes + layout.sourceWidthBytes > sourceStride) {
++            callback({ });
++            return;
++        }
++        size_t destinationStride = layout.destinationStride ? layout.destinationStride : layout.sourceWidthBytes;
++        if (layout.sourceHeight && layout.destinationOffset + (layout.sourceHeight - 1) * destinationStride + layout.sourceWidthBytes > destination.size()) {
++            callback({ });
++            return;
++        }
++        for (size_t row = 0; row < layout.sourceHeight; ++row) {
++            auto* from = source->data[plane] + (layout.sourceTop + row) * sourceStride + layout.sourceLeftBytes;
++            memcpySpan(destination.subspan(layout.destinationOffset + row * destinationStride, layout.sourceWidthBytes), std::span<const uint8_t> { from, layout.sourceWidthBytes });
++        }
++        planeLayouts.append({ layout.destinationOffset, destinationStride });
++    }
++    callback(WTF::move(planeLayouts));
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++} // namespace WebCore
++
++#endif // ENABLE(VIDEO) && USE(LIBAV)
+diff --git a/Source/WebCore/platform/graphics/libav/VideoFrameLibav.h b/Source/WebCore/platform/graphics/libav/VideoFrameLibav.h
+new file mode 100644
+index 000000000..a18bc9682
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/libav/VideoFrameLibav.h
+@@ -0,0 +1,99 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(VIDEO) && USE(LIBAV)
++
++#include "VideoFrame.h"
++#include <wtf/Lock.h>
++#include <wtf/TypeCasts.h>
++
++WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_BEGIN
++#include <skia/core/SkImage.h>
++WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_END
++
++struct AVFrame;
++
++namespace WebCore {
++
++class NativeImage;
++
++// A VideoFrame holding a referenced, CPU-memory AVFrame (any software pixel
++// format libswscale knows). Shared by playback, MSE, capture and WebRTC.
++// Every method is safe on any thread: the AVFrame is never written once the
++// VideoFrameLibav exists.
++class VideoFrameLibav final : public VideoFrame {
++public:
++    // Takes its own reference on the frame's buffers (av_frame_ref); the
++    // caller keeps ownership of `frame`.
++    static Ref<VideoFrameLibav> create(AVFrame*, MediaTime presentationTime, VideoFrame::Rotation = VideoFrame::Rotation::None, bool isMirrored = false);
++    ~VideoFrameLibav();
++
++    AVFrame* avFrame() const { return m_frame; }
++
++    // VideoFrame.
++    IntSize presentationSize() const final { return m_presentationSize; }
++    // The AVPixelFormat of the frame.
++    uint32_t pixelFormat() const final;
++    bool isLibav() const final { return true; }
++    bool shouldIgnoreAlpha() const final { return m_shouldIgnoreAlpha; }
++
++    // An RGBA (premultiplied if the format has alpha, else opaque) raster
++    // Skia image of the frame at its coded size, made once and cached.
++    sk_sp<SkImage> skiaImage() const;
++    RefPtr<NativeImage> nativeImage() const;
++
++    // The bodies of VideoFrame::copyTo(), copyNativeImage() and is10bits() for
++    // libav frames: VideoFrameGStreamer.cpp forwards to these when the frame
++    // isLibav() (those methods are not virtual).
++    void libavCopyTo(std::span<uint8_t>, VideoPixelFormat, Vector<ComputedPlaneLayout>&&, CopyCallback&&);
++    bool libavIs10bits() const;
++
++    // The WebKit pixel format matching the frame's AVPixelFormat, if any.
++    std::optional<VideoPixelFormat> videoPixelFormat(bool shouldDiscardAlpha = false) const;
++
++    static PlatformVideoColorSpace colorSpaceFromFrame(const AVFrame*);
++
++private:
++    VideoFrameLibav(AVFrame*, MediaTime, Rotation, bool isMirrored, PlatformVideoColorSpace&&);
++
++    Ref<VideoFrame> clone() final;
++    void setShouldIgnoreAlpha(bool value) final { m_shouldIgnoreAlpha = value; }
++
++    AVFrame* m_frame { nullptr };
++    IntSize m_presentationSize;
++    bool m_shouldIgnoreAlpha { false };
++    mutable Lock m_imageLock;
++    mutable sk_sp<SkImage> m_image WTF_GUARDED_BY_LOCK(m_imageLock);
++};
++
++} // namespace WebCore
++
++SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::VideoFrameLibav)
++static bool isType(const WebCore::VideoFrame& frame) { return frame.isLibav(); }
++SPECIALIZE_TYPE_TRAITS_END()
++
++#endif // ENABLE(VIDEO) && USE(LIBAV)
+diff --git a/Source/WebCore/platform/graphics/libav/test/build.sh b/Source/WebCore/platform/graphics/libav/test/build.sh
+new file mode 100755
+index 000000000..a7932d516
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/libav/test/build.sh
+@@ -0,0 +1,17 @@
++#!/bin/bash
++# Copyright (C) 2026 Joseph Maloney
++# SPDX-License-Identifier: BSD-2-Clause
++#
++# Cross-builds libav-pipeline-test for FreeBSD 15 amd64 against the runtime's
++# FFmpeg, in the Debian build root. Run it on the FreeBSD host with
++#   LD_LIBRARY_PATH=<sysroot>/opt/webkit-runtime/lib ./libav-pipeline-test FILE [SEEK]
++set -e
++cd "$(dirname "$0")"
++TC=/build/webkit-engine/out/toolchains/freebsd15-amd64/current
++SR=$(readlink -f $TC/sysroot)
++RT=$SR/opt/webkit-runtime
++OUT=${OUT:-.}
++clang --target=x86_64-unknown-freebsd15.1 --sysroot=$SR -fuse-ld=lld -O1 -g -Wall \
++    -I$RT/include libav-pipeline-test.c -o $OUT/libav-pipeline-test \
++    -L$RT/lib -Wl,-rpath-link,$RT/lib -lavformat-webkit -lavcodec-webkit -lswresample-webkit -lswscale-webkit -lavutil-webkit -lm
++echo built $OUT/libav-pipeline-test
+diff --git a/Source/WebCore/platform/graphics/libav/test/libav-pipeline-test.c b/Source/WebCore/platform/graphics/libav/test/libav-pipeline-test.c
+new file mode 100644
+index 000000000..331f685cf
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/libav/test/libav-pipeline-test.c
+@@ -0,0 +1,328 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ * SPDX-License-Identifier: BSD-2-Clause
++ *
++ * libav-pipeline-test: checks, outside WebKit, the libav calls the playback
++ * engine makes (MediaPlayerPrivateLibav and friends) against the FFmpeg it is
++ * linked with: which demuxers and decoders exist, demuxing through a custom
++ * AVIOContext with read/seek callbacks, decoding every track, converting
++ * video to RGBA (libswscale) and audio to interleaved float (libswresample),
++ * and an accurate seek (key frame before the target, then drop to the target).
++ *
++ *   libav-pipeline-test                 list what the FFmpeg build has
++ *   libav-pipeline-test FILE [SEEK_S]   run the pipeline on FILE
++ */
++
++#include <errno.h>
++#include <fcntl.h>
++#include <inttypes.h>
++#include <math.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++
++#include <libavcodec/avcodec.h>
++#include <libavformat/avformat.h>
++#include <libavutil/channel_layout.h>
++#include <libavutil/display.h>
++#include <libavutil/imgutils.h>
++#include <libswresample/swresample.h>
++#include <libswscale/swscale.h>
++
++static int failures;
++#define CHECK(cond, ...) do { if (!(cond)) { failures++; printf("FAIL: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
++
++/* The same callbacks shape as LibavResourceReader: pread at a tracked position. */
++struct reader { int fd; int64_t pos; int64_t size; int reads; int seeks; };
++
++static int read_packet(void *opaque, uint8_t *buf, int size)
++{
++    struct reader *r = opaque;
++    ssize_t n = pread(r->fd, buf, size, r->pos);
++    r->reads++;
++    if (n < 0)
++        return AVERROR(errno);
++    if (!n)
++        return AVERROR_EOF;
++    r->pos += n;
++    return (int)n;
++}
++
++static int64_t seek_cb(void *opaque, int64_t offset, int whence)
++{
++    struct reader *r = opaque;
++    if (whence & AVSEEK_SIZE)
++        return r->size;
++    r->seeks++;
++    switch (whence & ~AVSEEK_FORCE) {
++    case SEEK_SET: r->pos = offset; break;
++    case SEEK_CUR: r->pos += offset; break;
++    case SEEK_END: r->pos = r->size + offset; break;
++    default: return AVERROR(EINVAL);
++    }
++    return r->pos;
++}
++
++static void list_capabilities(void)
++{
++    static const char *demuxers[] = { "mp4", "mov", "matroska", "webm", "ogg", "mp3", "wav", "flac", "aac", NULL };
++    static const char *decoders[] = { "h264", "hevc", "vp8", "vp9", "av1", "libdav1d", "theora", "aac", "mp3", "opus", "libopus", "vorbis", "flac", "pcm_s16le", "ac3", "eac3", NULL };
++    printf("libavformat %u.%u.%u, libavcodec %u.%u.%u\n",
++        AV_VERSION_MAJOR(avformat_version()), AV_VERSION_MINOR(avformat_version()), AV_VERSION_MICRO(avformat_version()),
++        AV_VERSION_MAJOR(avcodec_version()), AV_VERSION_MINOR(avcodec_version()), AV_VERSION_MICRO(avcodec_version()));
++    printf("demuxers:");
++    for (int i = 0; demuxers[i]; i++)
++        printf(" %s=%s", demuxers[i], av_find_input_format(demuxers[i]) ? "yes" : "NO");
++    printf("\ndecoders:");
++    for (int i = 0; decoders[i]; i++)
++        printf(" %s=%s", decoders[i], avcodec_find_decoder_by_name(decoders[i]) ? "yes" : "NO");
++    printf("\nby id: av1->%s vp9->%s opus->%s\n",
++        avcodec_find_decoder(AV_CODEC_ID_AV1) ? avcodec_find_decoder(AV_CODEC_ID_AV1)->name : "none",
++        avcodec_find_decoder(AV_CODEC_ID_VP9) ? avcodec_find_decoder(AV_CODEC_ID_VP9)->name : "none",
++        avcodec_find_decoder(AV_CODEC_ID_OPUS) ? avcodec_find_decoder(AV_CODEC_ID_OPUS)->name : "none");
++}
++
++/* Same rule as LibavDecoder::findDecoder(): FFmpeg's native "av1" decoder is
++ * hardware only, so AV1 needs libdav1d or libaom-av1. */
++static const AVCodec *find_decoder(enum AVCodecID id)
++{
++    if (id == AV_CODEC_ID_AV1) {
++        const AVCodec *codec = avcodec_find_decoder_by_name("libdav1d");
++        return codec ? codec : avcodec_find_decoder_by_name("libaom-av1");
++    }
++    return avcodec_find_decoder(id);
++}
++
++static AVCodecContext *open_decoder(AVStream *st)
++{
++    const AVCodec *codec = find_decoder(st->codecpar->codec_id);
++    if (!codec)
++        return NULL;
++    AVCodecContext *ctx = avcodec_alloc_context3(codec);
++    avcodec_parameters_to_context(ctx, st->codecpar);
++    ctx->pkt_timebase = st->time_base;
++    ctx->thread_count = 0;
++    ctx->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
++    if (avcodec_open2(ctx, codec, NULL) < 0) {
++        avcodec_free_context(&ctx);
++        return NULL;
++    }
++    return ctx;
++}
++
++struct track {
++    int index;
++    AVStream *st;
++    AVCodecContext *ctx;
++    long frames;
++    double first, last, last_end;
++    int non_monotonic;
++    SwrContext *swr;
++    struct SwsContext *sws;
++    long samples_out;
++};
++
++static double ts(int64_t t, AVRational tb) { return t == AV_NOPTS_VALUE ? NAN : t * av_q2d(tb); }
++
++static void on_frame(struct track *t, AVFrame *f, double drop_before, long *dropped)
++{
++    double pts = ts(f->best_effort_timestamp, t->st->time_base);
++    double dur = t->ctx->codec_type == AVMEDIA_TYPE_AUDIO ? (double)f->nb_samples / f->sample_rate
++        : (f->duration > 0 ? ts(f->duration, t->st->time_base) : 1.0 / 30);
++    if (!isnan(drop_before) && pts + dur <= drop_before) {
++        (*dropped)++;
++        return;
++    }
++    if (t->frames && pts < t->last && t->ctx->codec_type == AVMEDIA_TYPE_VIDEO)
++        t->non_monotonic++;
++    if (!t->frames)
++        t->first = pts;
++    t->last = pts;
++    t->last_end = pts + dur;
++    t->frames++;
++
++    if (t->ctx->codec_type == AVMEDIA_TYPE_VIDEO && t->frames == 1) {
++        /* VideoFrameLibav::skiaImage(): to RGBA/RGB0 with sws_getCachedContext. */
++        t->sws = sws_getCachedContext(t->sws, f->width, f->height, f->format, f->width, f->height, AV_PIX_FMT_RGB0, SWS_BILINEAR, NULL, NULL, NULL);
++        CHECK(t->sws, "no scaler for %s", av_get_pix_fmt_name(f->format));
++        if (t->sws) {
++            int stride = f->width * 4;
++            uint8_t *rgba = malloc((size_t)stride * f->height);
++            uint8_t *planes[4] = { rgba, NULL, NULL, NULL };
++            int strides[4] = { stride, 0, 0, 0 };
++            int lines = sws_scale(t->sws, (const uint8_t * const *)f->data, f->linesize, 0, f->height, planes, strides);
++            CHECK(lines == f->height, "sws_scale returned %d", lines);
++            printf("  first video frame: %dx%d %s at %.3f s, RGBA center pixel %02x%02x%02x\n", f->width, f->height,
++                av_get_pix_fmt_name(f->format), pts, rgba[(f->height / 2) * stride + (f->width / 2) * 4],
++                rgba[(f->height / 2) * stride + (f->width / 2) * 4 + 1], rgba[(f->height / 2) * stride + (f->width / 2) * 4 + 2]);
++            free(rgba);
++        }
++    }
++    if (t->ctx->codec_type == AVMEDIA_TYPE_AUDIO) {
++        /* LibavAudioRenderer: interleaved float, 1 or 2 channels, source rate. */
++        if (!t->swr) {
++            AVChannelLayout out;
++            av_channel_layout_default(&out, f->ch_layout.nb_channels == 1 ? 1 : 2);
++            int r = swr_alloc_set_opts2(&t->swr, &out, AV_SAMPLE_FMT_FLT, f->sample_rate, &f->ch_layout, f->format, f->sample_rate, 0, NULL);
++            CHECK(r >= 0 && swr_init(t->swr) >= 0, "swr init failed");
++            if (t->frames == 1)
++                printf("  first audio frame: %d Hz, %d ch, %s at %.3f s\n", f->sample_rate, f->ch_layout.nb_channels, av_get_sample_fmt_name(f->format), pts);
++        }
++        if (t->swr) {
++            int cap = swr_get_out_samples(t->swr, f->nb_samples);
++            float *buf = malloc(sizeof(float) * cap * 2);
++            uint8_t *out[1] = { (uint8_t *)buf };
++            int n = swr_convert(t->swr, out, cap, (const uint8_t **)f->extended_data, f->nb_samples);
++            CHECK(n >= 0, "swr_convert failed");
++            if (n > 0)
++                t->samples_out += n;
++            free(buf);
++        }
++    }
++}
++
++static void decode(struct track *t, AVPacket *pkt, AVFrame *f, double drop_before, long *dropped)
++{
++    if (avcodec_send_packet(t->ctx, pkt) < 0 && pkt)
++        return;
++    while (avcodec_receive_frame(t->ctx, f) == 0) {
++        on_frame(t, f, drop_before, dropped);
++        av_frame_unref(f);
++    }
++}
++
++int main(int argc, char **argv)
++{
++    av_log_set_level(AV_LOG_ERROR);
++    list_capabilities();
++    if (argc < 2)
++        return 0;
++
++    struct reader r = { .fd = open(argv[1], O_RDONLY) };
++    if (r.fd < 0) {
++        perror(argv[1]);
++        return 1;
++    }
++    r.size = lseek(r.fd, 0, SEEK_END);
++
++    unsigned char *iobuf = av_malloc(64 * 1024);
++    AVIOContext *io = avio_alloc_context(iobuf, 64 * 1024, 0, &r, read_packet, NULL, seek_cb);
++    io->seekable = AVIO_SEEKABLE_NORMAL;
++    AVFormatContext *fmt = avformat_alloc_context();
++    fmt->pb = io;
++    fmt->flags |= AVFMT_FLAG_CUSTOM_IO;
++    const char *name = strrchr(argv[1], '/') ? strrchr(argv[1], '/') + 1 : argv[1];
++    int ret = avformat_open_input(&fmt, name, NULL, NULL);
++    CHECK(ret >= 0, "avformat_open_input: %d", ret);
++    if (ret < 0)
++        return 1;
++    avformat_find_stream_info(fmt, NULL);
++    double duration = fmt->duration != AV_NOPTS_VALUE ? fmt->duration / (double)AV_TIME_BASE : NAN;
++    printf("%s: container %s, duration %.3f s, start %.3f s, %u streams\n", name, fmt->iformat->name, duration,
++        fmt->start_time != AV_NOPTS_VALUE ? fmt->start_time / (double)AV_TIME_BASE : 0.0, fmt->nb_streams);
++
++    struct track tracks[2] = { { .index = -1 }, { .index = -1 } };
++    tracks[0].index = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0);
++    tracks[1].index = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, tracks[0].index, NULL, 0);
++    for (int i = 0; i < 2; i++) {
++        if (tracks[i].index < 0)
++            continue;
++        tracks[i].st = fmt->streams[tracks[i].index];
++        tracks[i].ctx = open_decoder(tracks[i].st);
++        CHECK(tracks[i].ctx, "no decoder for %s", avcodec_get_name(tracks[i].st->codecpar->codec_id));
++        if (!tracks[i].ctx) {
++            tracks[i].index = -1;
++            continue;
++        }
++        printf("  %s stream %d: %s (decoder %s)\n", i ? "audio" : "video", tracks[i].index,
++            avcodec_get_name(tracks[i].st->codecpar->codec_id), tracks[i].ctx->codec->name);
++        if (!i) {
++            const AVPacketSideData *sd = av_packet_side_data_get(tracks[0].st->codecpar->coded_side_data, tracks[0].st->codecpar->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
++            if (sd)
++                printf("  display matrix rotation: %.0f degrees counterclockwise\n", av_display_rotation_get((const int32_t *)sd->data));
++        }
++    }
++    for (unsigned i = 0; i < fmt->nb_streams; i++)
++        if ((int)i != tracks[0].index && (int)i != tracks[1].index)
++            fmt->streams[i]->discard = AVDISCARD_ALL;
++
++    AVPacket *pkt = av_packet_alloc();
++    AVFrame *f = av_frame_alloc();
++    long dropped = 0;
++
++    /* Pass 1: everything. */
++    while (av_read_frame(fmt, pkt) >= 0) {
++        for (int i = 0; i < 2; i++)
++            if (pkt->stream_index == tracks[i].index)
++                decode(&tracks[i], pkt, f, NAN, &dropped);
++        av_packet_unref(pkt);
++    }
++    for (int i = 0; i < 2; i++) {
++        if (tracks[i].index < 0)
++            continue;
++        decode(&tracks[i], NULL, f, NAN, &dropped);
++        avcodec_flush_buffers(tracks[i].ctx); /* As LibavDecoder does after a drain. */
++        printf("  %s: %ld frames, %.3f .. %.3f s%s", i ? "audio" : "video", tracks[i].frames, tracks[i].first, tracks[i].last_end,
++            tracks[i].non_monotonic ? " (NON-MONOTONIC)" : "");
++        if (i)
++            printf(", %ld float samples out", tracks[i].samples_out);
++        printf("\n");
++        CHECK(tracks[i].frames > 0, "no %s frames", i ? "audio" : "video");
++        CHECK(!tracks[i].non_monotonic, "video timestamps go back");
++        if (!isnan(duration))
++            CHECK(fabs(tracks[i].last_end - duration) < 0.5, "%s ends at %.3f, duration %.3f", i ? "audio" : "video", tracks[i].last_end, duration);
++    }
++
++    /* Pass 2: accurate seek, as MediaPlayerPrivateLibav::performSeek(). */
++    double target = argc > 2 ? atof(argv[2]) : (isnan(duration) ? 1 : duration / 2);
++    int64_t t = llround(target * AV_TIME_BASE);
++    ret = avformat_seek_file(fmt, -1, INT64_MIN, t, t, 0);
++    if (ret < 0)
++        ret = av_seek_frame(fmt, -1, t, AVSEEK_FLAG_BACKWARD);
++    CHECK(ret >= 0, "seek to %.3f failed: %d", target, ret);
++    for (int i = 0; i < 2; i++) {
++        if (tracks[i].index < 0)
++            continue;
++        tracks[i].frames = 0;
++        tracks[i].non_monotonic = 0;
++        avcodec_flush_buffers(tracks[i].ctx);
++    }
++    double first_packet = NAN;
++    dropped = 0;
++    int packets = 0;
++    while (av_read_frame(fmt, pkt) >= 0 && packets < 2000) {
++        if (isnan(first_packet) && pkt->stream_index == tracks[0].index)
++            first_packet = ts(pkt->pts, fmt->streams[pkt->stream_index]->time_base);
++        for (int i = 0; i < 2; i++)
++            if (pkt->stream_index == tracks[i].index)
++                decode(&tracks[i], pkt, f, target, &dropped);
++        av_packet_unref(pkt);
++        packets++;
++        if ((tracks[0].index < 0 || tracks[0].frames) && (tracks[1].index < 0 || tracks[1].frames))
++            break;
++    }
++    printf("seek to %.3f: first video packet at %.3f (key frame), %ld frames dropped before the target\n", target, first_packet, dropped);
++    for (int i = 0; i < 2; i++) {
++        if (tracks[i].index < 0)
++            continue;
++        printf("  first %s frame after the seek: %.3f s\n", i ? "audio" : "video", tracks[i].first);
++        CHECK(tracks[i].frames, "nothing decoded after the seek");
++        CHECK(tracks[i].first <= target + 0.1 && tracks[i].last_end > target, "%s resumes at %.3f for target %.3f", i ? "audio" : "video", tracks[i].first, target);
++    }
++    printf("I/O: %d reads, %d seeks\n", r.reads, r.seeks);
++    printf("%s\n", failures ? "RESULT: FAILED" : "RESULT: OK");
++
++    for (int i = 0; i < 2; i++) {
++        avcodec_free_context(&tracks[i].ctx);
++        swr_free(&tracks[i].swr);
++        sws_freeContext(tracks[i].sws);
++    }
++    av_packet_free(&pkt);
++    av_frame_free(&f);
++    avformat_close_input(&fmt);
++    av_freep(&io->buffer);
++    avio_context_free(&io);
++    close(r.fd);
++    return failures ? 1 : 0;
++}
+diff --git a/Source/WebCore/platform/graphics/libav/test/make-media.sh b/Source/WebCore/platform/graphics/libav/test/make-media.sh
+new file mode 100755
+index 000000000..941749a83
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/libav/test/make-media.sh
+@@ -0,0 +1,25 @@
++#!/bin/bash
++# Copyright (C) 2026 Joseph Maloney
++# SPDX-License-Identifier: BSD-2-Clause
++#
++# Makes the 10-second test clips used by libav-pipeline-test and
++# playback-test.html (needs an ffmpeg with x264, libvpx, opus, vorbis,
++# theora, lame and SVT-AV1; Debian's has them). Usage: make-media.sh DIR
++set -e
++mkdir -p "$1"
++cd "$1"
++V="-f lavfi -i testsrc2=size=640x360:rate=30:duration=10"
++A="-f lavfi -i sine=frequency=440:sample_rate=48000:duration=10"
++F="ffmpeg -y -hide_banner -loglevel error"
++$F $V $A -c:v libx264 -pix_fmt yuv420p -g 30 -c:a aac -b:a 96k -movflags +faststart h264-aac.mp4
++$F $V $A -c:v libx264 -pix_fmt yuv420p -g 30 -c:a aac h264-aac-moov-at-end.mp4
++$F $V $A -c:v libvpx-vp9 -b:v 500k -deadline realtime -cpu-used 8 -g 30 -c:a libopus vp9-opus.webm
++$F $V $A -c:v libvpx -b:v 500k -deadline realtime -cpu-used 8 -g 30 -c:a libvorbis vp8-vorbis.webm
++$F $V $A -c:v libtheora -q:v 5 -g 30 -c:a libvorbis theora-vorbis.ogv
++$F $V -c:v libsvtav1 -preset 12 -g 30 av1.webm
++$F $V -c:v libx264 -pix_fmt yuv420p -g 30 h264-video-only.mp4
++$F $A -c:a libopus opus.ogg
++$F $A -c:a libmp3lame -b:a 128k sine.mp3
++$F $A -c:a pcm_s16le sine.wav
++$F $A -c:a flac sine.flac
++ls -l
+diff --git a/Source/WebCore/platform/graphics/libav/test/playback-test.html b/Source/WebCore/platform/graphics/libav/test/playback-test.html
+new file mode 100644
+index 000000000..67d95f0e3
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/libav/test/playback-test.html
+@@ -0,0 +1,190 @@
++<!DOCTYPE html>
++<!--
++  Copyright (C) 2026 Joseph Maloney
++  SPDX-License-Identifier: BSD-2-Clause
++
++  Playback test for the libav media engine (webkit-engine#36). Put it next to
++  the clips from make-media.sh and open it over file:// or http://. Run the
++  browser with WEBKIT_LIBAV_MEDIA=1 (libav engine first) and
++  WEBKIT_LIBAV_AUDIO_OUTPUT=null (never the speakers); every element is muted
++  too. WEBKIT_LIBAV_DEBUG=1 logs the engine to stderr.
++
++  For each clip: loadedmetadata, canplaythrough, play and time advancing,
++  canvas drawImage not blank (video), an accurate seek to 3.3 s, and ended
++  after a seek near the end. Results go into the page, the console and the
++  title ("DONE n/m passed").
++-->
++<html>
++<head>
++<meta charset="utf-8">
++<title>libav playback test</title>
++<style>
++body { font: 14px sans-serif; margin: 1em; }
++video { width: 320px; height: 180px; background: #222; }
++.pass { color: #070; } .fail { color: #b00; } .skip { color: #777; }
++td { padding: 2px 8px; vertical-align: top; }
++</style>
++</head>
++<body>
++<h1>libav playback test</h1>
++<p id="summary">running...</p>
++<video id="player" muted playsinline></video>
++<canvas id="canvas" width="64" height="36" hidden></canvas>
++<table id="results"></table>
++<script>
++const clips = [
++    { file: "h264-aac.mp4", type: 'video/mp4; codecs="avc1.640015, mp4a.40.2"', video: true },
++    { file: "h264-aac-moov-at-end.mp4", type: "video/mp4", video: true },
++    { file: "vp9-opus.webm", type: 'video/webm; codecs="vp9, opus"', video: true },
++    { file: "vp8-vorbis.webm", type: 'video/webm; codecs="vp8, vorbis"', video: true },
++    { file: "theora-vorbis.ogv", type: 'video/ogg; codecs="theora, vorbis"', video: true },
++    { file: "h264-video-only.mp4", type: "video/mp4", video: true },
++    { file: "av1.webm", type: 'video/webm; codecs="av01.0.04M.08"', video: true, optional: true },
++    { file: "opus.ogg", type: 'audio/ogg; codecs="opus"', video: false },
++    { file: "sine.mp3", type: "audio/mpeg", video: false },
++    { file: "sine.wav", type: "audio/wav", video: false },
++    { file: "sine.flac", type: "audio/flac", video: false },
++];
++
++const player = document.getElementById("player");
++const table = document.getElementById("results");
++let passed = 0, total = 0;
++
++function log(message) { console.log("[libav-test] " + message); }
++
++function row(clip, name, ok, detail) {
++    const tr = table.insertRow();
++    const status = ok === null ? "skip" : ok ? "pass" : "fail";
++    tr.className = status;
++    tr.insertCell().textContent = clip;
++    tr.insertCell().textContent = name;
++    tr.insertCell().textContent = status.toUpperCase();
++    tr.insertCell().textContent = detail || "";
++    if (ok !== null) {
++        total++;
++        if (ok)
++            passed++;
++    }
++    log(`${clip} ${name}: ${status} ${detail || ""}`);
++}
++
++function waitFor(element, event, timeout) {
++    return new Promise((resolve, reject) => {
++        const timer = setTimeout(() => { cleanup(); reject(new Error(`no ${event} in ${timeout} ms`)); }, timeout);
++        const onEvent = () => { cleanup(); resolve(); };
++        const onError = () => { cleanup(); reject(new Error(`error ${element.error ? element.error.code : "?"}`)); };
++        function cleanup() {
++            clearTimeout(timer);
++            element.removeEventListener(event, onEvent);
++            element.removeEventListener("error", onError);
++        }
++        element.addEventListener(event, onEvent);
++        element.addEventListener("error", onError);
++    });
++}
++
++const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
++
++function canvasNotBlank() {
++    const canvas = document.getElementById("canvas");
++    const context = canvas.getContext("2d");
++    context.clearRect(0, 0, canvas.width, canvas.height);
++    context.drawImage(player, 0, 0, canvas.width, canvas.height);
++    const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
++    let lit = 0;
++    for (let i = 0; i < data.length; i += 4)
++        if (data[i] + data[i + 1] + data[i + 2] > 60 && data[i + 3] > 0)
++            lit++;
++    return lit;
++}
++
++async function testClip(clip) {
++    const name = clip.file;
++    const support = player.canPlayType(clip.type);
++    row(name, "canPlayType", support !== "" || clip.optional ? (support !== "" ? true : null) : false, `"${support}" for ${clip.type}`);
++    if (support === "" && clip.optional)
++        return;
++
++    player.muted = true;
++    player.volume = 0;
++    player.src = name;
++    player.load();
++    try {
++        await waitFor(player, "loadedmetadata", 10000);
++        row(name, "loadedmetadata", true, `duration ${player.duration.toFixed(3)}, ${player.videoWidth}x${player.videoHeight}`);
++    } catch (error) {
++        row(name, "loadedmetadata", clip.optional ? null : false, error.message);
++        return;
++    }
++    row(name, "duration", Math.abs(player.duration - 10) < 0.1, player.duration.toFixed(3));
++    if (clip.video)
++        row(name, "videoWidth", player.videoWidth === 640 && player.videoHeight === 360, `${player.videoWidth}x${player.videoHeight}`);
++
++    try {
++        if (player.readyState < 4)
++            await waitFor(player, "canplaythrough", 10000);
++        row(name, "canplaythrough", true, `readyState ${player.readyState}`);
++    } catch (error) {
++        row(name, "canplaythrough", false, error.message);
++    }
++
++    try {
++        await player.play();
++        const start = player.currentTime;
++        await sleep(1500);
++        const advanced = player.currentTime - start;
++        row(name, "time advances", advanced > 1.0 && advanced < 2.0, `${advanced.toFixed(3)} s in 1.5 s`);
++    } catch (error) {
++        row(name, "play", false, error.message);
++    }
++
++    if (clip.video) {
++        const lit = canvasNotBlank();
++        row(name, "drawImage", lit > 100, `${lit} lit pixels of 2304`);
++    }
++
++    try {
++        player.pause();
++        player.currentTime = 3.3;
++        await waitFor(player, "seeked", 10000);
++        row(name, "seek", Math.abs(player.currentTime - 3.3) < 0.05, `currentTime ${player.currentTime.toFixed(3)}`);
++        await sleep(300);
++        row(name, "paused after seek", Math.abs(player.currentTime - 3.3) < 0.05, `currentTime ${player.currentTime.toFixed(3)}`);
++    } catch (error) {
++        row(name, "seek", false, error.message);
++    }
++
++    try {
++        player.currentTime = player.duration - 0.7;
++        await waitFor(player, "seeked", 10000);
++        const ended = waitFor(player, "ended", 5000);
++        await player.play();
++        await ended;
++        row(name, "ended", player.ended && player.paused, `currentTime ${player.currentTime.toFixed(3)}`);
++    } catch (error) {
++        row(name, "ended", false, error.message);
++    }
++
++    const quality = player.getVideoPlaybackQuality ? player.getVideoPlaybackQuality() : null;
++    if (clip.video && quality)
++        row(name, "frames", null, `${quality.totalVideoFrames} total, ${quality.droppedVideoFrames} dropped`);
++}
++
++(async () => {
++    for (const clip of clips) {
++        try {
++            await testClip(clip);
++        } catch (error) {
++            row(clip.file, "exception", false, error.message);
++        }
++    }
++    player.removeAttribute("src");
++    player.load();
++    const summary = `DONE ${passed}/${total} passed`;
++    document.getElementById("summary").textContent = summary;
++    document.title = summary;
++    log(summary);
++})();
++</script>
++</body>
++</html>
+diff --git a/Source/cmake/LibavChecks.cmake b/Source/cmake/LibavChecks.cmake
+index 7f80ec972..2bc3483df 100644
+--- a/Source/cmake/LibavChecks.cmake
++++ b/Source/cmake/LibavChecks.cmake
+@@ -3,7 +3,7 @@
+ 
+ if (USE_LIBAV)
+     find_package(PkgConfig REQUIRED)
+-    pkg_check_modules(LIBAV REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswresample)
++    pkg_check_modules(LIBAV REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswresample libswscale)
+ 
+     # Without GStreamer, Web Audio can only be the libav one. The option is
+     # already exposed to cmakeconfig.h, which is written later with this value.

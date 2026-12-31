@@ -65,9 +65,16 @@ say "fetching $WEBKIT_COMMIT from $WEBKIT_REPO"
 git -C "$dest" fetch -q --depth 1 --filter=blob:none origin "$WEBKIT_COMMIT"
 # Local changes (our patches, applied by utils/build-script, or your own edits)
 # are kept in a stash, not thrown away; the build applies the patches again.
-if [ -n "$current" ] && [ -n "$(git -C "$dest" status --porcelain --untracked-files=no)" ]; then
-	git -C "$dest" stash push -q -m "webkit-engine: local changes at $current"
+# New files from patches are stashed too (-u), so the next build can add them
+# again; apply-patches.sh's record of what it applied goes with them.
+if [ -n "$current" ] && [ -n "$(git -C "$dest" status --porcelain)" ]; then
+	git -C "$dest" stash push -q -u -m "webkit-engine: local changes at $current"
 	say "local changes in src/WebKit kept in a stash (git -C src/WebKit stash list)"
+fi
+record=$(git -C "$dest" rev-parse --absolute-git-dir)/webkit-engine-patches
+if [ -d "$record" ]; then
+	rm "$record"/*.patch 2>/dev/null || true
+	rmdir "$record"
 fi
 say "checking out (downloads the files in the sparse list)"
 git -C "$dest" checkout -q --detach FETCH_HEAD

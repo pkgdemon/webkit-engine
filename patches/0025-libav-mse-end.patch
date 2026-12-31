@@ -1,0 +1,25 @@
+From: Joseph Maloney
+Subject: [libav] MSE: report the duration as the time once the end is reached (phase 3, #38)
+
+When the last audio frame ends just before the container duration, HTMLMediaElement never saw currentTime reach the duration and never fired ended.
+
+- libav MSE: report the duration as the time once the end is reached
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/Source/WebCore/platform/graphics/libav/mse/MediaPlayerPrivateLibavMSE.cpp b/Source/WebCore/platform/graphics/libav/mse/MediaPlayerPrivateLibavMSE.cpp
+index 2cceb9c3e..f033369d8 100644
+--- a/Source/WebCore/platform/graphics/libav/mse/MediaPlayerPrivateLibavMSE.cpp
++++ b/Source/WebCore/platform/graphics/libav/mse/MediaPlayerPrivateLibavMSE.cpp
+@@ -300,6 +300,11 @@ MediaTime MediaPlayerPrivateLibavMSE::currentTime() const
+ {
+     if (m_isSeeking)
+         return m_seekTime;
++    // At the end the time is the duration, even where the media stops a little
++    // short of it (an Opus end trimmed, a WebM duration rounded up):
++    // HTMLMediaElement fires `ended` only once currentTime reaches duration.
++    if (m_isEndReached && m_duration.isValid() && m_duration.isFinite())
++        return m_duration;
+     auto time = m_playback->currentTime();
+     if (m_duration.isValid() && m_duration.isFinite() && time > m_duration)
+         time = m_duration;

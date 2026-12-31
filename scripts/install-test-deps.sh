@@ -8,7 +8,7 @@
 # (Mesa's EGL and GLES with its software driver, libepoxy, libdrm,
 # Fontconfig, FreeType, xkbcommon and its headers, libpng, expat, zlib,
 # ALSA), a font, and CA certificates. Picks the package manager from
-# /etc/os-release. Nothing else: no GLib, libsoup or GStreamer, which the
+# /etc/os-release. Nothing else: no GLib, libsoup or FFmpeg, which the
 # SDK carries itself.
 
 set -eu

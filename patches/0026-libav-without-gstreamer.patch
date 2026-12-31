@@ -1,0 +1,1214 @@
+From: Joseph Maloney
+Subject: [libav] Build and play with GStreamer off (phase 6, #41)
+
+With USE_GSTREAMER=OFF the libav engine, Web Audio, capture and WebRTC glue
+build alone: GStreamer cmake gated, coordinated-graphics media hooks widened to
+libav, VideoFrame constructors on VideoFrameLibav, libav mock capture sources,
+screen capture and device watching with libav capture, HRTF from Composite.wav,
+and the bundled runtime's GStreamer env only under USE(GSTREAMER).
+
+- libav: build with GStreamer off: gate GStreamer cmake, coordinated media hooks, libav mock capture
+- libav: VideoFrame constructors and copies on libav when GStreamer is off; canvas toVideoFrame
+- libav: HTMLCanvasElement.cpp includes VideoFrame.h with libav
+- libav: bundled runtime sets GStreamer's environment only with USE(GSTREAMER)
+- libav: screen capture on, web-process device monitoring and HRTF responses without GStreamer
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/Source/WebCore/PlatformWPE.cmake b/Source/WebCore/PlatformWPE.cmake
+index c909bc42a..c81e2e5ef 100644
+--- a/Source/WebCore/PlatformWPE.cmake
++++ b/Source/WebCore/PlatformWPE.cmake
+@@ -1,6 +1,10 @@
+ include(platform/Adwaita.cmake)
+ include(platform/CoordinatedGraphics.cmake)
+-include(platform/GStreamer.cmake)
++# With the libav engine alone (USE_LIBAV, USE_GSTREAMER off) none of the
++# GStreamer sources are built.
++if (USE_GSTREAMER)
++    include(platform/GStreamer.cmake)
++endif ()
+ include(platform/ImageDecoders.cmake)
+ include(platform/Skia.cmake)
+ include(platform/Soup.cmake)
+diff --git a/Source/WebCore/html/HTMLCanvasElement.cpp b/Source/WebCore/html/HTMLCanvasElement.cpp
+index ab2d69e1f..0e6d4df90 100644
+--- a/Source/WebCore/html/HTMLCanvasElement.cpp
++++ b/Source/WebCore/html/HTMLCanvasElement.cpp
+@@ -105,6 +105,10 @@
+ #include "VideoFrameGStreamer.h"
+ #endif
+ 
++#if USE(LIBAV)
++#include "VideoFrame.h"
++#endif
++
+ #if PLATFORM(COCOA)
+ #include "VideoFrameCV.h"
+ #include <pal/cf/CoreMediaSoftLink.h>
+@@ -1007,7 +1011,7 @@ RefPtr<ImageData> HTMLCanvasElement::getImageData()
+ 
+ RefPtr<VideoFrame> HTMLCanvasElement::toVideoFrame()
+ {
+-#if PLATFORM(COCOA) || USE(GSTREAMER)
++#if PLATFORM(COCOA) || USE(GSTREAMER) || USE(LIBAV)
+     Ref document = this->document();
+ 
+     if (document->settings().webAPIStatisticsEnabled())
+diff --git a/Source/WebCore/html/OffscreenCanvas.cpp b/Source/WebCore/html/OffscreenCanvas.cpp
+index 31b02595b..59da90da0 100644
+--- a/Source/WebCore/html/OffscreenCanvas.cpp
++++ b/Source/WebCore/html/OffscreenCanvas.cpp
+@@ -361,7 +361,7 @@ ExceptionOr<std::optional<OffscreenRenderingContext>> OffscreenCanvas::getContex
+ #if ENABLE(MEDIA_STREAM) || ENABLE(WEB_CODECS)
+ RefPtr<VideoFrame> OffscreenCanvas::toVideoFrame()
+ {
+-#if PLATFORM(COCOA) || USE(GSTREAMER)
++#if PLATFORM(COCOA) || USE(GSTREAMER) || USE(LIBAV)
+     if (!shouldInjectNoiseBeforeReadback()) {
+ #if ENABLE(WEBGL)
+         if (RefPtr context = dynamicDowncast<WebGLRenderingContextBase>(m_context); context && isMainRunLoop())
+diff --git a/Source/WebCore/platform/LibavCapture.cmake b/Source/WebCore/platform/LibavCapture.cmake
+index 08e53bfa3..05fa3c344 100644
+--- a/Source/WebCore/platform/LibavCapture.cmake
++++ b/Source/WebCore/platform/LibavCapture.cmake
+@@ -31,6 +31,15 @@ if (ENABLE_MEDIA_STREAM AND USE_LIBAV_CAPTURE)
+     )
+ endif ()
+ 
++# WebKit's mock capture devices (MockRealtimeMediaSourceCenter) on libav when
++# GStreamer, which otherwise provides them, is off.
++if (ENABLE_MEDIA_STREAM AND USE_LIBAV_CAPTURE AND NOT USE_GSTREAMER)
++    list(APPEND WebCore_SOURCES
++        platform/mediastream/libav/MockRealtimeAudioSourceLibav.cpp
++        platform/mediastream/libav/MockRealtimeVideoSourceLibav.cpp
++    )
++endif ()
++
+ # The plugin interface is plain C and ships in the SDK whatever the options,
+ # so plugins can be built against any engine SDK.
+ install(FILES "${WEBCORE_DIR}/platform/mediastream/libav/wkmedia-plugin.h"
+diff --git a/Source/WebCore/platform/LibavPlayback.cmake b/Source/WebCore/platform/LibavPlayback.cmake
+index 2fd4c1a22..2861491f0 100644
+--- a/Source/WebCore/platform/LibavPlayback.cmake
++++ b/Source/WebCore/platform/LibavPlayback.cmake
+@@ -12,3 +12,11 @@ list(APPEND WebCore_SOURCES
+     platform/graphics/libav/LibavVideoRenderer.cpp
+     platform/graphics/libav/VideoFrameLibav.cpp
+ )
++
++# With the libav engine alone, VideoFrame's constructors and copy methods
++# (VideoFrameGStreamer.cpp's job when GStreamer is on).
++if (NOT USE_GSTREAMER)
++    list(APPEND WebCore_SOURCES
++        platform/graphics/libav/VideoFrameLibavFactories.cpp
++    )
++endif ()
+diff --git a/Source/WebCore/platform/VideoFrame.cpp b/Source/WebCore/platform/VideoFrame.cpp
+index abb577165..b0ff524a0 100644
+--- a/Source/WebCore/platform/VideoFrame.cpp
++++ b/Source/WebCore/platform/VideoFrame.cpp
+@@ -264,7 +264,8 @@ bool VideoFrame::is10bits() const
+ }
+ #endif
+ 
+-#if !PLATFORM(COCOA) && !USE(GSTREAMER)
++// With the libav engine alone, VideoFrameLibavFactories.cpp defines these.
++#if !PLATFORM(COCOA) && !USE(GSTREAMER) && !(ENABLE(VIDEO) && USE(LIBAV))
+ RefPtr<VideoFrame> VideoFrame::fromNativeImage(NativeImage&)
+ {
+     // FIXME: Add support.
+@@ -343,7 +344,7 @@ bool VideoFrame::is10bits() const
+     return false;
+ }
+ 
+-#endif // !PLATFORM(COCOA) && !USE(GSTREAMER)
++#endif // !PLATFORM(COCOA) && !USE(GSTREAMER) && !(ENABLE(VIDEO) && USE(LIBAV))
+ 
+ }
+ 
+diff --git a/Source/WebCore/platform/audio/HRTFElevation.cpp b/Source/WebCore/platform/audio/HRTFElevation.cpp
+index 4e423a8dd..a5edcf9f5 100644
+--- a/Source/WebCore/platform/audio/HRTFElevation.cpp
++++ b/Source/WebCore/platform/audio/HRTFElevation.cpp
+@@ -49,6 +49,13 @@ namespace WebCore {
+ 
+ WTF_MAKE_TZONE_ALLOCATED_IMPL(HRTFElevation);
+ 
++// GLib ports bundle only the concatenated Composite.wav (WebKit's PlatformWPE.cmake),
++// which PlatformUse.h selects with GStreamer; Web Audio on libav uses it too.
++#if USE(LIBAV_WEBAUDIO) && !USE(CONCATENATED_IMPULSE_RESPONSES)
++#undef USE_CONCATENATED_IMPULSE_RESPONSES
++#define USE_CONCATENATED_IMPULSE_RESPONSES 1
++#endif
++
+ #if USE(CONCATENATED_IMPULSE_RESPONSES)
+ // Total number of components of an HRTF database.
+ constexpr size_t TotalNumberOfResponses = 240;
+diff --git a/Source/WebCore/platform/graphics/MediaPlayer.cpp b/Source/WebCore/platform/graphics/MediaPlayer.cpp
+index cdf6db1b2..e9ed26591 100644
+--- a/Source/WebCore/platform/graphics/MediaPlayer.cpp
++++ b/Source/WebCore/platform/graphics/MediaPlayer.cpp
+@@ -83,6 +83,9 @@
+ #endif // USE(GSTREAMER)
+ 
+ #if USE(LIBAV)
++#if USE(COORDINATED_GRAPHICS)
++#include "CoordinatedPlatformLayerBufferProxy.h"
++#endif
+ #include "MediaPlayerPrivateLibav.h"
+ #if ENABLE(MEDIA_SOURCE)
+ #include "MediaPlayerPrivateLibavMSE.h"
+@@ -1887,8 +1890,9 @@ bool MediaPlayer::isGStreamerHolePunchingEnabled()
+ {
+     return protect(client())->isGStreamerHolePunchingEnabled();
+ }
++#endif
+ 
+-#if USE(COORDINATED_GRAPHICS)
++#if (USE(GSTREAMER) || USE(LIBAV)) && USE(COORDINATED_GRAPHICS)
+ void MediaPlayer::setPlatformLayerBufferProxy(Ref<CoordinatedPlatformLayerBufferProxy>&& proxy)
+ {
+     if (m_private)
+@@ -1900,7 +1904,6 @@ RefPtr<CoordinatedPlatformLayerBufferProxy> MediaPlayer::platformLayerBufferProx
+     return m_private ? protect(m_private)->platformLayerBufferProxy() : nullptr;
+ }
+ #endif
+-#endif
+ 
+ String MediaPlayer::languageOfPrimaryAudioTrack() const
+ {
+diff --git a/Source/WebCore/platform/graphics/MediaPlayer.h b/Source/WebCore/platform/graphics/MediaPlayer.h
+index d115bfc34..121116629 100644
+--- a/Source/WebCore/platform/graphics/MediaPlayer.h
++++ b/Source/WebCore/platform/graphics/MediaPlayer.h
+@@ -109,7 +109,7 @@ class TextTrackRepresentation;
+ class VideoFrame;
+ class VideoTrackPrivate;
+ 
+-#if USE(GSTREAMER) && USE(COORDINATED_GRAPHICS)
++#if (USE(GSTREAMER) || USE(LIBAV)) && USE(COORDINATED_GRAPHICS)
+ class CoordinatedPlatformLayerBufferProxy;
+ #endif
+ 
+@@ -688,10 +688,10 @@ public:
+ #if USE(GSTREAMER)
+     void simulateAudioInterruption();
+     bool isGStreamerHolePunchingEnabled();
+-#if USE(COORDINATED_GRAPHICS)
++#endif
++#if (USE(GSTREAMER) || USE(LIBAV)) && USE(COORDINATED_GRAPHICS)
+     void setPlatformLayerBufferProxy(Ref<CoordinatedPlatformLayerBufferProxy>&&);
+     RefPtr<CoordinatedPlatformLayerBufferProxy> platformLayerBufferProxy() const;
+-#endif
+ #endif
+ 
+     String languageOfPrimaryAudioTrack() const;
+diff --git a/Source/WebCore/platform/graphics/MediaPlayerPrivate.cpp b/Source/WebCore/platform/graphics/MediaPlayerPrivate.cpp
+index 3548ef515..f090afc56 100644
+--- a/Source/WebCore/platform/graphics/MediaPlayerPrivate.cpp
++++ b/Source/WebCore/platform/graphics/MediaPlayerPrivate.cpp
+@@ -35,7 +35,7 @@
+ #include "VideoFrameMetadata.h"
+ #include <wtf/NativePromise.h>
+ 
+-#if USE(GSTREAMER) && USE(COORDINATED_GRAPHICS)
++#if (USE(GSTREAMER) || USE(LIBAV)) && USE(COORDINATED_GRAPHICS)
+ #include "CoordinatedPlatformLayerBufferProxy.h"
+ #endif
+ 
+@@ -122,7 +122,7 @@ OptionSet<MediaPlaybackTargetType> MediaPlayerPrivateInterface::supportedPlaybac
+ }
+ #endif
+ 
+-#if USE(GSTREAMER) && USE(COORDINATED_GRAPHICS)
++#if (USE(GSTREAMER) || USE(LIBAV)) && USE(COORDINATED_GRAPHICS)
+ void MediaPlayerPrivateInterface::setPlatformLayerBufferProxy(Ref<CoordinatedPlatformLayerBufferProxy>&&)
+ {
+ }
+diff --git a/Source/WebCore/platform/graphics/MediaPlayerPrivate.h b/Source/WebCore/platform/graphics/MediaPlayerPrivate.h
+index 4850b84c7..e0db057c6 100644
+--- a/Source/WebCore/platform/graphics/MediaPlayerPrivate.h
++++ b/Source/WebCore/platform/graphics/MediaPlayerPrivate.h
+@@ -167,7 +167,7 @@ public:
+ 
+     virtual void setVolume(float) { }
+     virtual void setVolumeDouble(double volume) { return setVolume(volume); }
+-#if PLATFORM(IOS_FAMILY) || USE(GSTREAMER)
++#if PLATFORM(IOS_FAMILY) || USE(GSTREAMER) || USE(LIBAV)
+     virtual float volume() const { return 1; }
+ #endif
+ 
+@@ -296,10 +296,10 @@ public:
+ 
+ #if USE(GSTREAMER)
+     virtual void simulateAudioInterruption() { }
+-#if USE(COORDINATED_GRAPHICS)
++#endif
++#if (USE(GSTREAMER) || USE(LIBAV)) && USE(COORDINATED_GRAPHICS)
+     virtual void setPlatformLayerBufferProxy(Ref<CoordinatedPlatformLayerBufferProxy>&&);
+     virtual RefPtr<CoordinatedPlatformLayerBufferProxy> platformLayerBufferProxy() const;
+-#endif
+ #endif
+ 
+     virtual String languageOfPrimaryAudioTrack() const { return emptyString(); }
+diff --git a/Source/WebCore/platform/graphics/coordinated/GraphicsLayerCoordinated.cpp b/Source/WebCore/platform/graphics/coordinated/GraphicsLayerCoordinated.cpp
+index 5a5df9bb9..a8a278072 100644
+--- a/Source/WebCore/platform/graphics/coordinated/GraphicsLayerCoordinated.cpp
++++ b/Source/WebCore/platform/graphics/coordinated/GraphicsLayerCoordinated.cpp
+@@ -403,7 +403,7 @@ void GraphicsLayerCoordinated::setContentsNeedsDisplayInRect(const FloatRect& re
+     noteLayerPropertyChanged(Change::ContentsBufferNeedsDisplay, ScheduleFlush::Yes);
+ }
+ 
+-#if ENABLE(VIDEO) && USE(GSTREAMER)
++#if ENABLE(VIDEO) && (USE(GSTREAMER) || USE(LIBAV))
+ void GraphicsLayerCoordinated::setContentsToMediaPlayer(MediaPlayer* player, ContentsLayerPurpose)
+ {
+     // Never try to get or set the proxy on a player that doesn't support accelerated rendering (null media player).
+diff --git a/Source/WebCore/platform/graphics/coordinated/GraphicsLayerCoordinated.h b/Source/WebCore/platform/graphics/coordinated/GraphicsLayerCoordinated.h
+index 39e2f12df..775e8d307 100644
+--- a/Source/WebCore/platform/graphics/coordinated/GraphicsLayerCoordinated.h
++++ b/Source/WebCore/platform/graphics/coordinated/GraphicsLayerCoordinated.h
+@@ -89,7 +89,7 @@ private:
+     void setContentsClipShapePath(const Path&) override;
+     void setContentsNeedsDisplay() override;
+     void setContentsNeedsDisplayInRect(const FloatRect&) override;
+-#if ENABLE(VIDEO) && USE(GSTREAMER)
++#if ENABLE(VIDEO) && (USE(GSTREAMER) || USE(LIBAV))
+     void setContentsToMediaPlayer(MediaPlayer*, ContentsLayerPurpose) override;
+ #endif
+     void setContentsDisplayDelegate(RefPtr<GraphicsLayerContentsDisplayDelegate>&&, ContentsLayerPurpose) override;
+diff --git a/Source/WebCore/platform/graphics/libav/VideoFrameLibavFactories.cpp b/Source/WebCore/platform/graphics/libav/VideoFrameLibavFactories.cpp
+new file mode 100644
+index 000000000..4fecbe6e6
+--- /dev/null
++++ b/Source/WebCore/platform/graphics/libav/VideoFrameLibavFactories.cpp
+@@ -0,0 +1,282 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++
++#if ENABLE(VIDEO) && USE(LIBAV) && !USE(GSTREAMER)
++#include "VideoFrameLibav.h"
++
++#include "GLContext.h"
++#include "NativeImage.h"
++#include "PixelBuffer.h"
++#include "PlatformDisplay.h"
++#include "PlatformVideoColorSpace.h"
++#include "VideoPixelFormat.h"
++
++WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_BEGIN
++#include <skia/core/SkImage.h>
++#include <skia/core/SkPixmap.h>
++WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_END
++
++extern "C" {
++#include <libavutil/frame.h>
++#include <libavutil/imgutils.h>
++#include <libavutil/pixdesc.h>
++}
++
++// VideoFrame's static constructors and its non-virtual copy methods when the
++// libav engine is the only media engine. With GStreamer on,
++// VideoFrameGStreamer.cpp defines them (and forwards libav frames to
++// VideoFrameLibav). Every frame made here is a VideoFrameLibav.
++
++namespace WebCore {
++
++static std::optional<AVPixelFormat> avPixelFormatFor(VideoPixelFormat format)
++{
++    switch (format) {
++    case VideoPixelFormat::I420: return AV_PIX_FMT_YUV420P;
++    case VideoPixelFormat::I420P10: return AV_PIX_FMT_YUV420P10LE;
++    case VideoPixelFormat::I420P12: return AV_PIX_FMT_YUV420P12LE;
++    case VideoPixelFormat::I420A: return AV_PIX_FMT_YUVA420P;
++    case VideoPixelFormat::I420AP10: return AV_PIX_FMT_YUVA420P10LE;
++    case VideoPixelFormat::I420AP12: return std::nullopt;
++    case VideoPixelFormat::I422: return AV_PIX_FMT_YUV422P;
++    case VideoPixelFormat::I422P10: return AV_PIX_FMT_YUV422P10LE;
++    case VideoPixelFormat::I422P12: return AV_PIX_FMT_YUV422P12LE;
++    case VideoPixelFormat::I422A: return AV_PIX_FMT_YUVA422P;
++    case VideoPixelFormat::I422AP10: return AV_PIX_FMT_YUVA422P10LE;
++    case VideoPixelFormat::I422AP12: return AV_PIX_FMT_YUVA422P12LE;
++    case VideoPixelFormat::I444: return AV_PIX_FMT_YUV444P;
++    case VideoPixelFormat::I444P10: return AV_PIX_FMT_YUV444P10LE;
++    case VideoPixelFormat::I444P12: return AV_PIX_FMT_YUV444P12LE;
++    case VideoPixelFormat::I444A: return AV_PIX_FMT_YUVA444P;
++    case VideoPixelFormat::I444AP10: return AV_PIX_FMT_YUVA444P10LE;
++    case VideoPixelFormat::I444AP12: return AV_PIX_FMT_YUVA444P12LE;
++    case VideoPixelFormat::NV12: return AV_PIX_FMT_NV12;
++    case VideoPixelFormat::RGBA: return AV_PIX_FMT_RGBA;
++    case VideoPixelFormat::RGBX: return AV_PIX_FMT_RGB0;
++    case VideoPixelFormat::BGRA: return AV_PIX_FMT_BGRA;
++    case VideoPixelFormat::BGRX: return AV_PIX_FMT_BGR0;
++    }
++    return std::nullopt;
++}
++
++static void applyColorSpace(AVFrame* frame, const PlatformVideoColorSpace& colorSpace)
++{
++    if (colorSpace.fullRange)
++        frame->color_range = *colorSpace.fullRange ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
++    if (colorSpace.primaries) {
++        switch (*colorSpace.primaries) {
++        case PlatformVideoColorPrimaries::Bt709: frame->color_primaries = AVCOL_PRI_BT709; break;
++        case PlatformVideoColorPrimaries::Bt470bg: frame->color_primaries = AVCOL_PRI_BT470BG; break;
++        case PlatformVideoColorPrimaries::Smpte170m: frame->color_primaries = AVCOL_PRI_SMPTE170M; break;
++        case PlatformVideoColorPrimaries::Bt2020: frame->color_primaries = AVCOL_PRI_BT2020; break;
++        default: break;
++        }
++    }
++    if (colorSpace.matrix) {
++        switch (*colorSpace.matrix) {
++        case PlatformVideoMatrixCoefficients::Bt709: frame->colorspace = AVCOL_SPC_BT709; break;
++        case PlatformVideoMatrixCoefficients::Bt470bg: frame->colorspace = AVCOL_SPC_BT470BG; break;
++        case PlatformVideoMatrixCoefficients::Smpte170m: frame->colorspace = AVCOL_SPC_SMPTE170M; break;
++        case PlatformVideoMatrixCoefficients::Bt2020NonconstantLuminance: frame->colorspace = AVCOL_SPC_BT2020_NCL; break;
++        case PlatformVideoMatrixCoefficients::Rgb: frame->colorspace = AVCOL_SPC_RGB; break;
++        default: break;
++        }
++    }
++}
++
++struct SourcePlane {
++    size_t offset { 0 };
++    size_t stride { 0 }; // 0: tightly packed.
++};
++
++// A new VideoFrameLibav in `format` with each plane copied from `source`.
++static RefPtr<VideoFrame> createFrame(AVPixelFormat format, std::span<const uint8_t> source, size_t width, size_t height, std::span<const SourcePlane> planes, const VideoFrame::Init& init)
++{
++    auto* descriptor = av_pix_fmt_desc_get(format);
++    if (!descriptor || !width || !height || width > INT_MAX || height > INT_MAX)
++        return nullptr;
++    int planeCount = av_pix_fmt_count_planes(format);
++    if (planeCount <= 0 || static_cast<size_t>(planeCount) > planes.size())
++        return nullptr;
++
++    AVFrame* frame = av_frame_alloc();
++    if (!frame)
++        return nullptr;
++    frame->format = format;
++    frame->width = width;
++    frame->height = height;
++    if (av_frame_get_buffer(frame, 0) < 0) {
++        av_frame_free(&frame);
++        return nullptr;
++    }
++
++    for (int plane = 0; plane < planeCount; ++plane) {
++        int rowBytes = av_image_get_linesize(format, width, plane);
++        bool isChroma = (plane == 1 || plane == 2) && !(descriptor->flags & AV_PIX_FMT_FLAG_RGB);
++        size_t planeHeight = isChroma ? AV_CEIL_RSHIFT(static_cast<int>(height), descriptor->log2_chroma_h) : height;
++        size_t sourceStride = planes[plane].stride ? planes[plane].stride : static_cast<size_t>(rowBytes);
++        if (rowBytes <= 0 || sourceStride < static_cast<size_t>(rowBytes)) {
++            av_frame_free(&frame);
++            return nullptr;
++        }
++        for (size_t y = 0; y < planeHeight; ++y) {
++            size_t offset = planes[plane].offset + y * sourceStride;
++            if (offset + rowBytes > source.size()) {
++                av_frame_free(&frame);
++                return nullptr;
++            }
++            memcpySpan(std::span { frame->data[plane] + y * frame->linesize[plane], static_cast<size_t>(rowBytes) }, source.subspan(offset, rowBytes));
++        }
++    }
++
++    applyColorSpace(frame, init.colorSpace);
++    Ref videoFrame = VideoFrameLibav::create(frame, init.presentationTime, init.rotation, init.isMirrored);
++    av_frame_free(&frame);
++    return videoFrame;
++}
++
++static RefPtr<VideoFrame> createFrame(AVPixelFormat format, std::span<const uint8_t> source, size_t width, size_t height, std::initializer_list<ComputedPlaneLayout> layouts, const VideoFrame::Init& init)
++{
++    Vector<SourcePlane, 4> planes;
++    for (auto& layout : layouts)
++        planes.append({ layout.destinationOffset, layout.destinationStride });
++    return createFrame(format, source, width, height, planes.span(), init);
++}
++
++RefPtr<VideoFrame> VideoFrame::fromNativeImage(NativeImage& image)
++{
++    auto platformImage = image.platformImage();
++    if (!platformImage)
++        return nullptr;
++    // Read back as unpremultiplied BGRA (raster or texture-backed alike).
++    auto imageInfo = SkImageInfo::Make(platformImage->width(), platformImage->height(), kBGRA_8888_SkColorType, platformImage->isOpaque() ? kOpaque_SkAlphaType : kUnpremul_SkAlphaType);
++    size_t stride = imageInfo.minRowBytes();
++    Vector<uint8_t> pixels(imageInfo.computeMinByteSize());
++    if (platformImage->isTextureBacked()) {
++        auto* glContext = PlatformDisplay::sharedDisplay().skiaGLContext();
++        if (!glContext || !glContext->makeContextCurrent())
++            return nullptr;
++    }
++    if (!platformImage->readPixels(image.grContext(), imageInfo, pixels.mutableSpan().data(), stride, 0, 0))
++        return nullptr;
++
++    SourcePlane plane { 0, stride };
++    return createFrame(platformImage->isOpaque() ? AV_PIX_FMT_BGR0 : AV_PIX_FMT_BGRA, pixels.span(), imageInfo.width(), imageInfo.height(), std::span { &plane, 1 }, { });
++}
++
++RefPtr<VideoFrame> VideoFrame::createFromPixelBuffer(Ref<PixelBuffer>&& pixelBuffer, Init&& init)
++{
++    AVPixelFormat format;
++    switch (pixelBuffer->format().pixelFormat) {
++    case PixelFormat::BGRA8:
++        format = AV_PIX_FMT_BGRA;
++        break;
++    case PixelFormat::RGBA8:
++        format = AV_PIX_FMT_RGBA;
++        break;
++    default:
++        return nullptr;
++    }
++    auto size = pixelBuffer->size();
++    if (size.isEmpty())
++        return nullptr;
++    SourcePlane plane { 0, static_cast<size_t>(size.width()) * 4 };
++    return createFrame(format, pixelBuffer->bytes(), size.width(), size.height(), std::span { &plane, 1 }, init);
++}
++
++RefPtr<VideoFrame> VideoFrame::createNV12(std::span<const uint8_t> span, size_t width, size_t height, const ComputedPlaneLayout& planeY, const ComputedPlaneLayout& planeUV, Init&& init)
++{
++    return createFrame(AV_PIX_FMT_NV12, span, width, height, { planeY, planeUV }, init);
++}
++
++RefPtr<VideoFrame> VideoFrame::createRGBA(std::span<const uint8_t> span, size_t width, size_t height, const ComputedPlaneLayout& plane, Init&& init)
++{
++    return createFrame(AV_PIX_FMT_RGBA, span, width, height, { plane }, init);
++}
++
++RefPtr<VideoFrame> VideoFrame::createRGBX(std::span<const uint8_t> span, size_t width, size_t height, const ComputedPlaneLayout& plane, Init&& init)
++{
++    return createFrame(AV_PIX_FMT_RGB0, span, width, height, { plane }, init);
++}
++
++RefPtr<VideoFrame> VideoFrame::createBGRA(std::span<const uint8_t> span, size_t width, size_t height, const ComputedPlaneLayout& plane, Init&& init)
++{
++    return createFrame(AV_PIX_FMT_BGRA, span, width, height, { plane }, init);
++}
++
++RefPtr<VideoFrame> VideoFrame::createBGRX(std::span<const uint8_t> span, size_t width, size_t height, const ComputedPlaneLayout& plane, Init&& init)
++{
++    return createFrame(AV_PIX_FMT_BGR0, span, width, height, { plane }, init);
++}
++
++RefPtr<VideoFrame> VideoFrame::createI420(std::span<const uint8_t> span, size_t width, size_t height, const ComputedPlaneLayout& planeY, const ComputedPlaneLayout& planeU, const ComputedPlaneLayout& planeV, Init&& init)
++{
++    return createFrame(AV_PIX_FMT_YUV420P, span, width, height, { planeY, planeU, planeV }, init);
++}
++
++RefPtr<VideoFrame> VideoFrame::createI420A(std::span<const uint8_t> span, size_t width, size_t height, const ComputedPlaneLayout& planeY, const ComputedPlaneLayout& planeU, const ComputedPlaneLayout& planeV, const ComputedPlaneLayout& planeA, Init&& init)
++{
++    return createFrame(AV_PIX_FMT_YUVA420P, span, width, height, { planeY, planeU, planeV, planeA }, init);
++}
++
++RefPtr<VideoFrame> VideoFrame::createPlanarYUV(VideoPixelFormat videoPixelFormat, std::span<const uint8_t> span, size_t width, size_t height, std::span<const ComputedPlaneLayout> layouts, Init&& init)
++{
++    auto format = avPixelFormatFor(videoPixelFormat);
++    if (!format)
++        return nullptr;
++    Vector<SourcePlane, 4> planes;
++    for (auto& layout : layouts)
++        planes.append({ layout.destinationOffset, layout.destinationStride });
++    return createFrame(*format, span, width, height, planes.span(), init);
++}
++
++void VideoFrame::copyTo(std::span<uint8_t> destination, VideoPixelFormat pixelFormat, ColorSpace, Vector<ComputedPlaneLayout>&& computedPlaneLayout, CopyCallback&& callback)
++{
++    if (isLibav()) {
++        downcast<VideoFrameLibav>(*this).libavCopyTo(destination, pixelFormat, WTF::move(computedPlaneLayout), WTF::move(callback));
++        return;
++    }
++    callback({ });
++}
++
++RefPtr<NativeImage> VideoFrame::copyNativeImage() const
++{
++    if (isLibav())
++        return downcast<VideoFrameLibav>(*this).nativeImage();
++    return nullptr;
++}
++
++bool VideoFrame::is10bits() const
++{
++    if (isLibav())
++        return downcast<VideoFrameLibav>(*this).libavIs10bits();
++    return false;
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(VIDEO) && USE(LIBAV) && !USE(GSTREAMER)
+diff --git a/Source/WebCore/platform/mediastream/RealtimeMediaSource.cpp b/Source/WebCore/platform/mediastream/RealtimeMediaSource.cpp
+index 3e088ff24..279f915f3 100644
+--- a/Source/WebCore/platform/mediastream/RealtimeMediaSource.cpp
++++ b/Source/WebCore/platform/mediastream/RealtimeMediaSource.cpp
+@@ -42,6 +42,7 @@
+ #include "NotImplemented.h"
+ #include "RealtimeMediaSourceCapabilities.h"
+ #include "RealtimeMediaSourceCenter.h"
++#include "VideoFrame.h"
+ #include <wtf/CompletionHandler.h>
+ #include <wtf/MainThread.h>
+ #include <wtf/MediaTime.h>
+diff --git a/Source/WebCore/platform/mediastream/libav/MockRealtimeAudioSourceLibav.cpp b/Source/WebCore/platform/mediastream/libav/MockRealtimeAudioSourceLibav.cpp
+new file mode 100644
+index 000000000..5fa2d7094
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/MockRealtimeAudioSourceLibav.cpp
+@@ -0,0 +1,196 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "MockRealtimeAudioSourceLibav.h"
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE) && !USE(GSTREAMER)
++
++#include "LibavAudioData.h"
++#include "MockRealtimeMediaSourceCenter.h"
++#include <numbers>
++#include <wtf/HashSet.h>
++#include <wtf/MainThread.h>
++#include <wtf/MathExtras.h>
++#include <wtf/MediaTime.h>
++#include <wtf/NeverDestroyed.h>
++
++extern "C" {
++#include <libavutil/channel_layout.h>
++#include <libavutil/frame.h>
++#include <libavutil/samplefmt.h>
++}
++
++namespace WebCore {
++
++// The same signal as MockRealtimeAudioSourceGStreamer's.
++static constexpr double s_Tau = 2 * std::numbers::pi;
++static constexpr double s_BipBopDuration = 0.07;
++static constexpr double s_BipBopVolume = 0.5;
++static constexpr double s_BipFrequency = 1500;
++static constexpr double s_BopFrequency = 500;
++static constexpr double s_HumFrequency = 150;
++static constexpr double s_HumVolume = 0.1;
++static constexpr double s_NoiseFrequency = 3000;
++static constexpr double s_NoiseVolume = 0.05;
++
++static HashSet<MockRealtimeAudioSourceLibav*>& allSources()
++{
++    static MainThreadNeverDestroyed<HashSet<MockRealtimeAudioSourceLibav*>> sources;
++    return sources;
++}
++
++CaptureSourceOrError MockRealtimeAudioSource::create(String&& deviceID, AtomString&& name, MediaDeviceHashSalts&& hashSalts, const MediaConstraints* constraints, std::optional<PageIdentifier>)
++{
++#ifndef NDEBUG
++    auto device = MockRealtimeMediaSourceCenter::mockDeviceWithPersistentID(deviceID);
++    ASSERT(device);
++    if (!device)
++        return CaptureSourceOrError({ "No mock microphone device"_s, MediaAccessDenialReason::PermissionDenied });
++#endif
++
++    auto source = MockRealtimeAudioSourceLibav::create(WTF::move(deviceID), WTF::move(name), WTF::move(hashSalts));
++    if (constraints) {
++        if (auto error = source->applyConstraints(*constraints))
++            return CaptureSourceOrError(CaptureSourceError { error->invalidConstraint });
++    }
++    return CaptureSourceOrError(WTF::move(source));
++}
++
++MockRealtimeAudioSourceLibav::MockRealtimeAudioSourceLibav(String&& deviceID, AtomString&& name, MediaDeviceHashSalts&& hashSalts)
++    : MockRealtimeAudioSource(WTF::move(deviceID), WTF::move(name), WTF::move(hashSalts), { })
++{
++    allSources().add(this);
++}
++
++MockRealtimeAudioSourceLibav::~MockRealtimeAudioSourceLibav()
++{
++    allSources().remove(this);
++}
++
++void MockRealtimeAudioSourceLibav::setAllInterruptedForTesting(bool isInterrupted)
++{
++    for (auto* source : allSources())
++        source->setInterruptedForTesting(isInterrupted);
++}
++
++void MockRealtimeAudioSourceLibav::setInterruptedForTesting(bool isInterrupted)
++{
++    m_isInterrupted = isInterrupted;
++    MockRealtimeAudioSource::setInterruptedForTesting(isInterrupted);
++}
++
++void MockRealtimeAudioSourceLibav::startProducingData()
++{
++    MockRealtimeAudioSource::startProducingData();
++}
++
++void MockRealtimeAudioSourceLibav::stopProducingData()
++{
++    MockRealtimeAudioSource::stopProducingData();
++}
++
++void MockRealtimeAudioSourceLibav::settingsDidChange(OptionSet<RealtimeMediaSourceSettings::Flag> flags)
++{
++    MockRealtimeAudioSource::settingsDidChange(flags);
++    m_renderedSampleRate = 0;
++}
++
++static void addHum(float amplitude, float frequency, float sampleRate, uint64_t start, std::span<float> destination)
++{
++    float humPeriod = sampleRate / frequency;
++    for (size_t i = 0; i < destination.size(); ++i)
++        destination[i] += amplitude * sin((start + i) * s_Tau / humPeriod);
++}
++
++// Runs on the mock's work queue, like render().
++void MockRealtimeAudioSourceLibav::reconfigure()
++{
++    double rate = sampleRate();
++    m_renderedSampleRate = rate;
++    size_t sampleCount = 2 * rate;
++    m_maximumFrameCount = roundUpToPowerOfTwo<uint32_t>(renderInterval().seconds() * rate);
++
++    m_bipBopBuffer.resize(sampleCount);
++    m_bipBopBuffer.fill(0);
++    size_t bipBopSampleCount = ceil(s_BipBopDuration * rate);
++    addHum(s_BipBopVolume, s_BipFrequency, rate, 0, m_bipBopBuffer.mutableSpan().subspan(0, bipBopSampleCount));
++    addHum(s_BipBopVolume, s_BopFrequency, rate, 0, m_bipBopBuffer.mutableSpan().subspan(static_cast<size_t>(rate), bipBopSampleCount));
++    if (!echoCancellation())
++        addHum(s_NoiseVolume, s_NoiseFrequency, rate, 0, m_bipBopBuffer.mutableSpan());
++}
++
++void MockRealtimeAudioSourceLibav::render(Seconds delta)
++{
++    if (!m_bipBopBuffer.size() || m_renderedSampleRate != sampleRate())
++        reconfigure();
++    double rate = m_renderedSampleRate;
++    if (rate <= 0)
++        return;
++
++    uint32_t totalFrameCount = roundUpToMultipleOf<16>(static_cast<size_t>(delta.seconds() * rate));
++    uint32_t frameCount = std::min(totalFrameCount, m_maximumFrameCount);
++
++    while (frameCount) {
++        if (!isProducingData())
++            break;
++
++        uint32_t bipBopStart = m_samplesRendered % m_bipBopBuffer.size();
++        uint32_t bipBopCount = std::min<uint32_t>(frameCount, m_bipBopBuffer.size() - bipBopStart);
++
++        AVFrame* frame = av_frame_alloc();
++        if (!frame)
++            return;
++        frame->format = AV_SAMPLE_FMT_FLT;
++        frame->sample_rate = static_cast<int>(rate);
++        frame->nb_samples = bipBopCount;
++        av_channel_layout_default(&frame->ch_layout, 1);
++        if (av_frame_get_buffer(frame, 0) < 0) {
++            av_frame_free(&frame);
++            return;
++        }
++        std::span destination { reinterpret_cast<float*>(frame->data[0]), bipBopCount };
++        if (muted())
++            std::ranges::fill(destination, 0.f);
++        else {
++            memcpySpan(destination, m_bipBopBuffer.span().subspan(bipBopStart, bipBopCount));
++            addHum(s_HumVolume, s_HumFrequency, rate, m_samplesRendered, destination);
++        }
++
++        MediaTime presentationTime(m_samplesRendered, static_cast<uint32_t>(rate));
++        m_samplesRendered += bipBopCount;
++        totalFrameCount -= bipBopCount;
++        frameCount = std::min(totalFrameCount, m_maximumFrameCount);
++
++        LibavAudioData data(frame);
++        LibavAudioStreamDescription description(frame);
++        av_frame_free(&frame);
++        audioSamplesAvailable(presentationTime, data, description, bipBopCount);
++    }
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE) && !USE(GSTREAMER)
+diff --git a/Source/WebCore/platform/mediastream/libav/MockRealtimeAudioSourceLibav.h b/Source/WebCore/platform/mediastream/libav/MockRealtimeAudioSourceLibav.h
+new file mode 100644
+index 000000000..c5f4c4997
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/MockRealtimeAudioSourceLibav.h
+@@ -0,0 +1,70 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE) && !USE(GSTREAMER)
++
++#include "MockRealtimeAudioSource.h"
++#include <wtf/Vector.h>
++
++namespace WebCore {
++
++// WebKit's mock microphone (MockRealtimeMediaSourceCenter) when the libav
++// engine is the only media engine: renders the usual bip-bop and hum as mono
++// float LibavAudioData. With GStreamer on, MockRealtimeAudioSourceGStreamer
++// does this instead.
++class MockRealtimeAudioSourceLibav final : public MockRealtimeAudioSource {
++public:
++    static Ref<MockRealtimeAudioSourceLibav> create(String&& deviceID, AtomString&& name, MediaDeviceHashSalts&& salts)
++    {
++        return adoptRef(*new MockRealtimeAudioSourceLibav(WTF::move(deviceID), WTF::move(name), WTF::move(salts)));
++    }
++    ~MockRealtimeAudioSourceLibav();
++
++    static void setAllInterruptedForTesting(bool);
++
++private:
++    MockRealtimeAudioSourceLibav(String&& deviceID, AtomString&& name, MediaDeviceHashSalts&&);
++
++    void render(Seconds) final;
++    void settingsDidChange(OptionSet<RealtimeMediaSourceSettings::Flag>) final;
++    void startProducingData() final;
++    void stopProducingData() final;
++    bool interrupted() const final { return m_isInterrupted; }
++    void setInterruptedForTesting(bool) final;
++
++    void reconfigure();
++
++    Vector<float> m_bipBopBuffer;
++    double m_renderedSampleRate { 0 };
++    uint32_t m_maximumFrameCount { 0 };
++    uint64_t m_samplesRendered { 0 };
++    bool m_isInterrupted { false };
++};
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE) && !USE(GSTREAMER)
+diff --git a/Source/WebCore/platform/mediastream/libav/MockRealtimeVideoSourceLibav.cpp b/Source/WebCore/platform/mediastream/libav/MockRealtimeVideoSourceLibav.cpp
+new file mode 100644
+index 000000000..e2ae3485b
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/MockRealtimeVideoSourceLibav.cpp
+@@ -0,0 +1,106 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "MockRealtimeVideoSourceLibav.h"
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE) && !USE(GSTREAMER)
++
++#include "ImageBuffer.h"
++#include "MockRealtimeMediaSourceCenter.h"
++#include "PixelBuffer.h"
++#include "VideoFrameLibav.h"
++#include "VideoFrameMetadata.h"
++
++extern "C" {
++#include <libavutil/frame.h>
++#include <libavutil/pixfmt.h>
++}
++
++namespace WebCore {
++
++CaptureSourceOrError MockRealtimeVideoSource::create(String&& deviceID, AtomString&& name, MediaDeviceHashSalts&& hashSalts, const MediaConstraints* constraints, std::optional<PageIdentifier> pageIdentifier)
++{
++#ifndef NDEBUG
++    auto device = MockRealtimeMediaSourceCenter::mockDeviceWithPersistentID(deviceID);
++    ASSERT(device);
++    if (!device)
++        return CaptureSourceOrError({ "No mock camera device"_s, MediaAccessDenialReason::PermissionDenied });
++#endif
++
++    Ref<RealtimeMediaSource> source = MockRealtimeVideoSourceLibav::create(WTF::move(deviceID), WTF::move(name), WTF::move(hashSalts), pageIdentifier);
++    if (constraints) {
++        if (auto error = source->applyConstraints(*constraints))
++            return CaptureSourceOrError(CaptureSourceError { error->invalidConstraint });
++    }
++    return source;
++}
++
++MockRealtimeVideoSourceLibav::MockRealtimeVideoSourceLibav(String&& deviceID, AtomString&& name, MediaDeviceHashSalts&& hashSalts, std::optional<PageIdentifier> pageIdentifier)
++    : MockRealtimeVideoSource(WTF::move(deviceID), WTF::move(name), WTF::move(hashSalts), pageIdentifier)
++{
++}
++
++void MockRealtimeVideoSourceLibav::updateSampleBuffer()
++{
++    RefPtr imageBuffer = this->imageBufferInternal();
++    if (!imageBuffer)
++        return;
++
++    auto size = imageBuffer->truncatedLogicalSize();
++    if (size.isEmpty())
++        return;
++    auto pixelBuffer = imageBuffer->getPixelBuffer({ AlphaPremultiplication::Unpremultiplied, PixelFormat::BGRA8, ColorSpace::SRGB() }, { { }, size });
++    if (!pixelBuffer)
++        return;
++
++    AVFrame* frame = av_frame_alloc();
++    if (!frame)
++        return;
++    frame->format = AV_PIX_FMT_BGRA;
++    frame->width = size.width();
++    frame->height = size.height();
++    if (av_frame_get_buffer(frame, 0) < 0) {
++        av_frame_free(&frame);
++        return;
++    }
++    auto source = pixelBuffer->bytes();
++    size_t sourceStride = static_cast<size_t>(size.width()) * 4;
++    for (int y = 0; y < size.height(); ++y)
++        memcpySpan(std::span { frame->data[0] + y * frame->linesize[0], sourceStride }, source.subspan(y * sourceStride, sourceStride));
++
++    double rate = frameRate() > 0 ? frameRate() : 30;
++    auto presentationTime = MediaTime::createWithDouble(m_frameNumber++ / rate);
++    auto videoFrame = VideoFrameLibav::create(frame, presentationTime, videoFrameRotation());
++    av_frame_free(&frame);
++
++    VideoFrameTimeMetadata metadata;
++    metadata.captureTime = MonotonicTime::now().secondsSinceEpoch();
++    dispatchVideoFrameToObservers(videoFrame.get(), metadata);
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE) && !USE(GSTREAMER)
+diff --git a/Source/WebCore/platform/mediastream/libav/MockRealtimeVideoSourceLibav.h b/Source/WebCore/platform/mediastream/libav/MockRealtimeVideoSourceLibav.h
+new file mode 100644
+index 000000000..9c360781c
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/MockRealtimeVideoSourceLibav.h
+@@ -0,0 +1,56 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE) && !USE(GSTREAMER)
++
++#include "MockRealtimeVideoSource.h"
++
++namespace WebCore {
++
++// WebKit's mock camera and screen (MockRealtimeMediaSourceCenter, used by
++// tests that turn on mock capture devices) when the libav engine is the only
++// media engine: each frame the mock draws is handed on as a VideoFrameLibav.
++// With GStreamer on, MockRealtimeVideoSourceGStreamer does this instead.
++class MockRealtimeVideoSourceLibav final : public MockRealtimeVideoSource {
++public:
++    static Ref<MockRealtimeVideoSourceLibav> create(String&& deviceID, AtomString&& name, MediaDeviceHashSalts&& salts, std::optional<PageIdentifier> pageID)
++    {
++        return adoptRef(*new MockRealtimeVideoSourceLibav(WTF::move(deviceID), WTF::move(name), WTF::move(salts), pageID));
++    }
++
++private:
++    MockRealtimeVideoSourceLibav(String&& deviceID, AtomString&& name, MediaDeviceHashSalts&&, std::optional<PageIdentifier>);
++
++    void updateSampleBuffer() final;
++    bool canResizeVideoFrames() const final { return true; }
++
++    uint64_t m_frameNumber { 0 };
++};
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE) && !USE(GSTREAMER)
+diff --git a/Source/WebCore/platform/mock/MockRealtimeAudioSource.cpp b/Source/WebCore/platform/mock/MockRealtimeAudioSource.cpp
+index af6ddc80a..3a31ac3dc 100644
+--- a/Source/WebCore/platform/mock/MockRealtimeAudioSource.cpp
++++ b/Source/WebCore/platform/mock/MockRealtimeAudioSource.cpp
+@@ -43,11 +43,13 @@
+ 
+ #if USE(GSTREAMER)
+ #include "MockRealtimeAudioSourceGStreamer.h"
++#elif USE(LIBAV_CAPTURE)
++#include "MockRealtimeAudioSourceLibav.h"
+ #endif
+ 
+ namespace WebCore {
+ 
+-#if !PLATFORM(MAC) && !PLATFORM(IOS_FAMILY) && !USE(GSTREAMER)
++#if !PLATFORM(MAC) && !PLATFORM(IOS_FAMILY) && !USE(GSTREAMER) && !USE(LIBAV_CAPTURE)
+ CaptureSourceOrError MockRealtimeAudioSource::create(String&& deviceID, String&& name, MediaDeviceHashSalts&& hashSalts, const MediaConstraints* constraints, std::optional<PageIdentifier>)
+ {
+ #ifndef NDEBUG
+@@ -195,6 +197,8 @@ void MockRealtimeAudioSource::setIsInterrupted(bool isInterrupted)
+ #elif USE(GSTREAMER)
+     for (auto* source : MockRealtimeAudioSourceGStreamer::allMockRealtimeAudioSources())
+         source->setInterruptedForTesting(isInterrupted);
++#elif USE(LIBAV_CAPTURE)
++    MockRealtimeAudioSourceLibav::setAllInterruptedForTesting(isInterrupted);
+ #endif
+ }
+ 
+diff --git a/Source/WebCore/platform/mock/MockRealtimeAudioSource.h b/Source/WebCore/platform/mock/MockRealtimeAudioSource.h
+index 902da171a..231fef2ff 100644
+--- a/Source/WebCore/platform/mock/MockRealtimeAudioSource.h
++++ b/Source/WebCore/platform/mock/MockRealtimeAudioSource.h
+@@ -61,6 +61,7 @@ protected:
+ 
+ private:
+     friend class MockRealtimeAudioSourceGStreamer;
++    friend class MockRealtimeAudioSourceLibav;
+ 
+     const RealtimeMediaSourceCapabilities& capabilities() final;
+     const RealtimeMediaSourceSettings& settings() final;
+diff --git a/Source/WebCore/platform/mock/MockRealtimeVideoSource.cpp b/Source/WebCore/platform/mock/MockRealtimeVideoSource.cpp
+index 29b437e0e..12a6cfabe 100644
+--- a/Source/WebCore/platform/mock/MockRealtimeVideoSource.cpp
++++ b/Source/WebCore/platform/mock/MockRealtimeVideoSource.cpp
+@@ -55,7 +55,7 @@
+ 
+ namespace WebCore {
+ 
+-#if !PLATFORM(MAC) && !PLATFORM(IOS_FAMILY) && !USE(GSTREAMER)
++#if !PLATFORM(MAC) && !PLATFORM(IOS_FAMILY) && !USE(GSTREAMER) && !USE(LIBAV_CAPTURE)
+ CaptureSourceOrError MockRealtimeVideoSource::create(String&& deviceID, AtomString&& name, MediaDeviceHashSalts&& hashSalts, const MediaConstraints* constraints, std::optional<PageIdentifier> pageIdentifier)
+ {
+ #ifndef NDEBUG
+diff --git a/Source/WebCore/platform/mock/MockRealtimeVideoSource.h b/Source/WebCore/platform/mock/MockRealtimeVideoSource.h
+index 8af014329..3464cf806 100644
+--- a/Source/WebCore/platform/mock/MockRealtimeVideoSource.h
++++ b/Source/WebCore/platform/mock/MockRealtimeVideoSource.h
+@@ -78,6 +78,7 @@ protected:
+ private:
+     friend class MockDisplayCaptureSourceGStreamer;
+     friend class MockRealtimeVideoSourceGStreamer;
++    friend class MockRealtimeVideoSourceLibav;
+ 
+     const RealtimeMediaSourceCapabilities& capabilities() final;
+     const RealtimeMediaSourceSettings& settings() final;
+diff --git a/Source/WebKit/Shared/WebPreferencesDefaultValues.cpp b/Source/WebKit/Shared/WebPreferencesDefaultValues.cpp
+index ea975bfe2..55f79be52 100644
+--- a/Source/WebKit/Shared/WebPreferencesDefaultValues.cpp
++++ b/Source/WebKit/Shared/WebPreferencesDefaultValues.cpp
+@@ -549,7 +549,7 @@ bool defaultShouldEnableScreenCapture()
+     return defaultShouldEnableScreenCaptureFromAdditions();
+ #endif
+ 
+-#if USE(GSTREAMER) || PLATFORM(MAC)
++#if USE(GSTREAMER) || USE(LIBAV_CAPTURE) || PLATFORM(MAC)
+     return true;
+ #endif
+ 
+diff --git a/Source/WebKit/Shared/glib/BundledRuntimeGLib.cpp b/Source/WebKit/Shared/glib/BundledRuntimeGLib.cpp
+index 90a5b8356..7996becfb 100644
+--- a/Source/WebKit/Shared/glib/BundledRuntimeGLib.cpp
++++ b/Source/WebKit/Shared/glib/BundledRuntimeGLib.cpp
+@@ -31,7 +31,7 @@
+ namespace WebKit {
+ 
+ // An engine built against webkit-runtime carries its own GLib, GIO modules
+-// (glib-networking: TLS) and GStreamer in wpe-webkit-2.0/runtime next to this
++// (glib-networking: TLS) and, with USE_GSTREAMER, GStreamer in wpe-webkit-2.0/runtime next to this
+ // library. Their compiled-in module folders name the build machine's
+ // /opt/webkit-runtime, so point them at the bundled ones before anything in
+ // the process starts them: this runs when the library is loaded, before main,
+@@ -47,17 +47,19 @@ __attribute__((constructor)) static void useBundledRuntime()
+     char* runtime = g_build_filename(libraryDirectory, "wpe-webkit-2.0", "runtime", nullptr);
+     if (g_file_test(runtime, G_FILE_TEST_IS_DIR)) {
+         char* gioModules = g_build_filename(runtime, "gio", "modules", nullptr);
++        g_setenv("GIO_MODULE_DIR", gioModules, FALSE);
++        g_free(gioModules);
++#if USE(GSTREAMER)
+         char* gstPlugins = g_build_filename(runtime, "gstreamer-1.0", nullptr);
+         char* gstScanner = g_build_filename(runtime, "libexec", "gst-plugin-scanner", nullptr);
+         char* gstRegistry = g_build_filename(g_get_user_cache_dir(), "wpe-webkit-2.0", "gstreamer-registry.bin", nullptr);
+-        g_setenv("GIO_MODULE_DIR", gioModules, FALSE);
+         g_setenv("GST_PLUGIN_SYSTEM_PATH_1_0", gstPlugins, FALSE);
+         g_setenv("GST_PLUGIN_SCANNER_1_0", gstScanner, FALSE);
+         g_setenv("GST_REGISTRY_1_0", gstRegistry, FALSE);
+         g_free(gstRegistry);
+         g_free(gstScanner);
+         g_free(gstPlugins);
+-        g_free(gioModules);
++#endif
+     }
+     g_free(runtime);
+ }
+diff --git a/Source/WebKit/WebProcess/MediaStream/UserMediaPermissionRequestManager.cpp b/Source/WebKit/WebProcess/MediaStream/UserMediaPermissionRequestManager.cpp
+index 0d28d6eb9..bf3ebe420 100644
+--- a/Source/WebKit/WebProcess/MediaStream/UserMediaPermissionRequestManager.cpp
++++ b/Source/WebKit/WebProcess/MediaStream/UserMediaPermissionRequestManager.cpp
+@@ -164,7 +164,7 @@ void UserMediaPermissionRequestManager::enumerateMediaDevices(Document& document
+     protect(m_page)->sendWithAsyncReply(Messages::WebPageProxy::EnumerateMediaDevicesForFrame { WebFrame::fromCoreFrame(*frame)->frameID(), document.securityOrigin().data(), document.topOrigin().data() }, WTF::move(completionHandler));
+ }
+ 
+-#if USE(GSTREAMER)
++#if USE(GSTREAMER) || USE(LIBAV_CAPTURE)
+ void UserMediaPermissionRequestManager::updateCaptureDevices(ShouldNotify shouldNotify)
+ {
+     WebCore::RealtimeMediaSourceCenter::singleton().getMediaStreamDevices([weakThis = WeakPtr { *this }, this, shouldNotify](auto&& newDevices) mutable {
+@@ -193,7 +193,7 @@ UserMediaClient::DeviceChangeObserverToken UserMediaPermissionRequestManager::ad
+ 
+     if (!m_monitoringDeviceChange) {
+         m_monitoringDeviceChange = true;
+-#if USE(GSTREAMER)
++#if USE(GSTREAMER) || USE(LIBAV_CAPTURE)
+         updateCaptureDevices(ShouldNotify::No);
+         WebCore::RealtimeMediaSourceCenter::singleton().addDevicesChangedObserver(*this);
+ #else
+diff --git a/Source/WebKit/WebProcess/MediaStream/UserMediaPermissionRequestManager.h b/Source/WebKit/WebProcess/MediaStream/UserMediaPermissionRequestManager.h
+index 379c94bc0..5cde27815 100644
+--- a/Source/WebKit/WebProcess/MediaStream/UserMediaPermissionRequestManager.h
++++ b/Source/WebKit/WebProcess/MediaStream/UserMediaPermissionRequestManager.h
+@@ -39,7 +39,7 @@ namespace WebKit {
+ class WebPage;
+ 
+ class UserMediaPermissionRequestManager : public WebCore::MediaCanStartListener
+-#if USE(GSTREAMER)
++#if USE(GSTREAMER) || USE(LIBAV_CAPTURE)
+                                         , public WebCore::RealtimeMediaSourceCenterObserver
+ #endif
+ {
+@@ -66,7 +66,7 @@ public:
+     void captureDevicesChanged();
+ 
+ private:
+-#if USE(GSTREAMER)
++#if USE(GSTREAMER) || USE(LIBAV_CAPTURE)
+     // WebCore::RealtimeMediaSourceCenterObserver
+     void devicesChanged() final;
+     void deviceWillBeRemoved(const String& persistentId) final { }
+@@ -85,7 +85,7 @@ private:
+     HashMap<WebCore::UserMediaClient::DeviceChangeObserverToken, Function<void()>> m_deviceChangeObserverMap;
+     bool m_monitoringDeviceChange { false };
+ 
+-#if USE(GSTREAMER)
++#if USE(GSTREAMER) || USE(LIBAV_CAPTURE)
+     enum class ShouldNotify : bool { No, Yes };
+     void updateCaptureDevices(ShouldNotify);
+ 
+diff --git a/Source/cmake/GStreamerDependencies.cmake b/Source/cmake/GStreamerDependencies.cmake
+index 41ec2960b..05e052e66 100644
+--- a/Source/cmake/GStreamerDependencies.cmake
++++ b/Source/cmake/GStreamerDependencies.cmake
+@@ -8,6 +8,11 @@ endif ()
+ WEBKIT_OPTION_DEPEND(ENABLE_WEB_CODECS USE_GSTREAMER)
+ WEBKIT_OPTION_DEPEND(USE_GSTREAMER_GL ENABLE_VIDEO)
+ WEBKIT_OPTION_DEPEND(USE_GSTREAMER_MPEGTS ENABLE_VIDEO)
++# GStreamer GL, MPEG-TS and media telemetry are GStreamer parts: with video on
++# the libav engine alone (USE_GSTREAMER off) they must be off too.
++WEBKIT_OPTION_DEPEND(USE_GSTREAMER_GL USE_GSTREAMER)
++WEBKIT_OPTION_DEPEND(USE_GSTREAMER_MPEGTS USE_GSTREAMER)
++WEBKIT_OPTION_DEPEND(ENABLE_MEDIA_TELEMETRY USE_GSTREAMER)
+ WEBKIT_OPTION_DEPEND(USE_FLITE ENABLE_SPEECH_SYNTHESIS)
+ WEBKIT_OPTION_DEPEND(USE_SPIEL ENABLE_SPEECH_SYNTHESIS)
+ WEBKIT_OPTION_DEPEND(ENABLE_MEDIA_TELEMETRY ENABLE_VIDEO)

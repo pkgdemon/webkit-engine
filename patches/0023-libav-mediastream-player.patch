@@ -1,0 +1,1016 @@
+From: Joseph Maloney
+Subject: [libav] MediaStream player and Web Audio stream source on libav (phase 5, #40)
+
+A libav player for <video srcObject> (local and remote streams) and MediaStreamAudioDestinationNode audio as LibavAudioData, so Web Audio tracks reach WebRTC.
+
+- libav WebRTC: MediaStreamAudioSource (MediaStreamAudioDestinationNode) emits LibavAudioData
+- libav WebRTC: MediaStream player on libav (srcObject)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/Source/WebCore/Modules/webaudio/MediaStreamAudioSource.cpp b/Source/WebCore/Modules/webaudio/MediaStreamAudioSource.cpp
+index 75c1c3a44..12e367c7d 100644
+--- a/Source/WebCore/Modules/webaudio/MediaStreamAudioSource.cpp
++++ b/Source/WebCore/Modules/webaudio/MediaStreamAudioSource.cpp
+@@ -70,7 +70,7 @@ void MediaStreamAudioSource::setNumberOfChannels(unsigned)
+ }
+ #endif
+ 
+-#if !PLATFORM(COCOA) && !USE(GSTREAMER)
++#if !PLATFORM(COCOA) && !USE(GSTREAMER) && !(USE(LIBAV_WEBRTC) && ENABLE(WEB_AUDIO))
+ void MediaStreamAudioSource::consumeAudio(AudioBus&, size_t)
+ {
+ }
+diff --git a/Source/WebCore/Modules/webaudio/MediaStreamAudioSource.h b/Source/WebCore/Modules/webaudio/MediaStreamAudioSource.h
+index 4754f37e4..7726a2102 100644
+--- a/Source/WebCore/Modules/webaudio/MediaStreamAudioSource.h
++++ b/Source/WebCore/Modules/webaudio/MediaStreamAudioSource.h
+@@ -67,12 +67,14 @@ private:
+     String m_deviceId;
+     RealtimeMediaSourceSettings m_currentSettings;
+     std::unique_ptr<PlatformAudioData> m_audioBuffer;
+-#if USE(AVFOUNDATION) || USE(GSTREAMER)
++#if USE(AVFOUNDATION) || USE(GSTREAMER) || USE(LIBAV_WEBRTC)
+     size_t m_numberOfFrames { 0 };
+ #endif
+ #if USE(GSTREAMER)
+     GstAudioInfo m_info;
+     GRefPtr<GstCaps> m_caps;
++#endif
++#if USE(GSTREAMER) || USE(LIBAV_WEBRTC)
+     MediaTime m_baseTime { MediaTime::invalidTime() };
+ #endif
+ };
+diff --git a/Source/WebCore/Modules/webaudio/MediaStreamAudioSourceGStreamer.cpp b/Source/WebCore/Modules/webaudio/MediaStreamAudioSourceGStreamer.cpp
+index 45adc507d..37650898d 100644
+--- a/Source/WebCore/Modules/webaudio/MediaStreamAudioSourceGStreamer.cpp
++++ b/Source/WebCore/Modules/webaudio/MediaStreamAudioSourceGStreamer.cpp
+@@ -20,7 +20,7 @@
+ #include "config.h"
+ #include "MediaStreamAudioSource.h"
+ 
+-#if ENABLE(MEDIA_STREAM) && USE(GSTREAMER) && ENABLE(WEB_AUDIO)
++#if ENABLE(MEDIA_STREAM) && USE(GSTREAMER) && ENABLE(WEB_AUDIO) && !USE(LIBAV_WEBRTC) // libav: platform/mediastream/libwebrtc/libav/MediaStreamAudioSourceLibav.cpp
+ 
+ #include "AudioBus.h"
+ #include "GStreamerAudioData.h"
+diff --git a/Source/WebCore/platform/LibavWebRTC.cmake b/Source/WebCore/platform/LibavWebRTC.cmake
+index 6cc919b89..707595a91 100644
+--- a/Source/WebCore/platform/LibavWebRTC.cmake
++++ b/Source/WebCore/platform/LibavWebRTC.cmake
+@@ -24,6 +24,8 @@ if (USE_LIBAV_WEBRTC)
+         platform/mediastream/libwebrtc/libav/LibWebRTCProviderLibav.cpp
+         platform/mediastream/libwebrtc/libav/LibavVideoDecoderFactory.cpp
+         platform/mediastream/libwebrtc/libav/LibavWebRTCVideoFrame.cpp
++        platform/mediastream/libwebrtc/libav/MediaPlayerPrivateMediaStreamLibav.cpp
++        platform/mediastream/libwebrtc/libav/MediaStreamAudioSourceLibav.cpp
+         platform/mediastream/libwebrtc/libav/RealtimeIncomingAudioSourceLibav.cpp
+         platform/mediastream/libwebrtc/libav/RealtimeIncomingVideoSourceLibav.cpp
+         platform/mediastream/libwebrtc/libav/RealtimeOutgoingAudioSourceLibav.cpp
+diff --git a/Source/WebCore/platform/graphics/MediaPlayer.cpp b/Source/WebCore/platform/graphics/MediaPlayer.cpp
+index 0f7016f6c..cdf6db1b2 100644
+--- a/Source/WebCore/platform/graphics/MediaPlayer.cpp
++++ b/Source/WebCore/platform/graphics/MediaPlayer.cpp
+@@ -87,6 +87,9 @@
+ #if ENABLE(MEDIA_SOURCE)
+ #include "MediaPlayerPrivateLibavMSE.h"
+ #endif
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_WEBRTC)
++#include "MediaPlayerPrivateMediaStreamLibav.h"
++#endif
+ #endif
+ 
+ #if USE(MEDIA_FOUNDATION)
+@@ -348,6 +351,11 @@ static void buildMediaEnginesVector() WTF_REQUIRES_LOCK(mediaEngineVectorLock)
+     }
+ #endif // USE(AVFOUNDATION)
+ 
++#if ENABLE(MEDIA_STREAM) && USE(LIBAV_WEBRTC)
++    // MediaStreams carry libav frames then, which GStreamer's player can't take.
++    MediaPlayerPrivateMediaStreamLibav::registerMediaEngine(addMediaEngine);
++#endif
++
+ #if USE(LIBAV)
+     // WEBKIT_LIBAV_MEDIA=1 puts the libav engines ahead of GStreamer (A/B tests).
+     bool registerLibavFirst = MediaPlayerPrivateLibav::shouldRegisterBeforeOtherEngines();
+diff --git a/Source/WebCore/platform/graphics/MediaPlayer.h b/Source/WebCore/platform/graphics/MediaPlayer.h
+index 879e30c2f..d115bfc34 100644
+--- a/Source/WebCore/platform/graphics/MediaPlayer.h
++++ b/Source/WebCore/platform/graphics/MediaPlayer.h
+@@ -179,6 +179,7 @@ enum class MediaPlayerType {
+     WirelessPlayback,
+     Libav,
+     LibavMSE,
++    LibavMediaStream,
+     Remote
+ };
+ 
+diff --git a/Source/WebCore/platform/graphics/MediaPlayerEnums.h b/Source/WebCore/platform/graphics/MediaPlayerEnums.h
+index dd4f057f2..0ffb61650 100644
+--- a/Source/WebCore/platform/graphics/MediaPlayerEnums.h
++++ b/Source/WebCore/platform/graphics/MediaPlayerEnums.h
+@@ -97,6 +97,7 @@ enum class MediaPlayerMediaEngineIdentifier : uint8_t {
+     WirelessPlayback,
+     Libav,
+     LibavMSE,
++    LibavMediaStream,
+ };
+ 
+ enum class MediaPlayerWirelessPlaybackTargetType : uint8_t {
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/libav/LibavWebRTCVideoFrame.cpp b/Source/WebCore/platform/mediastream/libwebrtc/libav/LibavWebRTCVideoFrame.cpp
+index be1f91180..3615bbf8f 100644
+--- a/Source/WebCore/platform/mediastream/libwebrtc/libav/LibavWebRTCVideoFrame.cpp
++++ b/Source/WebCore/platform/mediastream/libwebrtc/libav/LibavWebRTCVideoFrame.cpp
+@@ -249,17 +249,10 @@ static void setColorSpace(AVFrame& frame, const webrtc::VideoFrame& webrtcFrame)
+     }
+ }
+ 
+-RefPtr<VideoFrame> videoFrameFromWebRTCVideoFrame(const webrtc::VideoFrame& webrtcFrame, MediaTime presentationTime)
++// An I420 libwebrtc buffer as an AVFrame, without a copy: the AVFrame keeps
++// the buffer alive (one reference, released when the last AVBufferRef goes).
++static AVFrame* avFrameWrappingI420(webrtc::scoped_refptr<webrtc::I420BufferInterface>&& i420)
+ {
+-    auto buffer = webrtcFrame.video_frame_buffer();
+-    if (!buffer)
+-        return nullptr;
+-
+-    // I420 buffers return themselves; other kinds are converted by libwebrtc (libyuv).
+-    webrtc::scoped_refptr<webrtc::I420BufferInterface> i420 = buffer->ToI420();
+-    if (!i420)
+-        return nullptr;
+-
+     AVFrame* frame = av_frame_alloc();
+     if (!frame)
+         return nullptr;
+@@ -273,10 +266,8 @@ RefPtr<VideoFrame> videoFrameFromWebRTCVideoFrame(const webrtc::VideoFrame& webr
+     frame->linesize[0] = i420->StrideY();
+     frame->linesize[1] = i420->StrideU();
+     frame->linesize[2] = i420->StrideV();
+-    setColorSpace(*frame, webrtcFrame);
++    frame->color_range = AVCOL_RANGE_MPEG;
+ 
+-    // The AVFrame keeps the libwebrtc buffer alive: one reference, released
+-    // when the last AVBufferRef goes.
+     size_t size = static_cast<size_t>(i420->StrideY()) * i420->height();
+     auto* opaque = i420.release();
+     frame->buf[0] = av_buffer_create(frame->data[0], size, [](void* opaque, uint8_t*) {
+@@ -287,6 +278,24 @@ RefPtr<VideoFrame> videoFrameFromWebRTCVideoFrame(const webrtc::VideoFrame& webr
+         av_frame_free(&frame);
+         return nullptr;
+     }
++    return frame;
++}
++
++RefPtr<VideoFrame> videoFrameFromWebRTCVideoFrame(const webrtc::VideoFrame& webrtcFrame, MediaTime presentationTime)
++{
++    auto buffer = webrtcFrame.video_frame_buffer();
++    if (!buffer)
++        return nullptr;
++
++    // I420 buffers return themselves; other kinds are converted by libwebrtc (libyuv).
++    webrtc::scoped_refptr<webrtc::I420BufferInterface> i420 = buffer->ToI420();
++    if (!i420)
++        return nullptr;
++
++    AVFrame* frame = avFrameWrappingI420(WTF::move(i420));
++    if (!frame)
++        return nullptr;
++    setColorSpace(*frame, webrtcFrame);
+ 
+     auto rotation = videoRotationFromLibWebRTCVideoFrame(webrtcFrame);
+     Ref<VideoFrame> videoFrame = VideoFrameLibav::create(frame, presentationTime, rotation);
+@@ -294,6 +303,47 @@ RefPtr<VideoFrame> videoFrameFromWebRTCVideoFrame(const webrtc::VideoFrame& webr
+     return videoFrame;
+ }
+ 
++static void setColorSpace(AVFrame& frame, const PlatformVideoColorSpace& colorSpace)
++{
++    frame.color_range = colorSpace.fullRange.value_or(false) ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
++    if (colorSpace.matrix) {
++        switch (*colorSpace.matrix) {
++        case PlatformVideoMatrixCoefficients::Bt709: frame.colorspace = AVCOL_SPC_BT709; break;
++        case PlatformVideoMatrixCoefficients::Bt470bg: frame.colorspace = AVCOL_SPC_BT470BG; break;
++        case PlatformVideoMatrixCoefficients::Smpte170m: frame.colorspace = AVCOL_SPC_SMPTE170M; break;
++        case PlatformVideoMatrixCoefficients::Bt2020NonconstantLuminance: frame.colorspace = AVCOL_SPC_BT2020_NCL; break;
++        default: break;
++        }
++    }
++}
++
++RefPtr<VideoFrameLibav> libavVideoFrameFromVideoFrame(VideoFrame& videoFrame)
++{
++    if (auto* libavFrame = dynamicDowncast<VideoFrameLibav>(videoFrame))
++        return libavFrame;
++
++    auto size = videoFrame.presentationSize();
++    if (size.isEmpty())
++        return nullptr;
++
++    PlatformVideoColorSpace colorSpace;
++    auto buffer = webRTCVideoFrameBufferFromVideoFrame(videoFrame, size, colorSpace);
++    if (!buffer)
++        return nullptr;
++    webrtc::scoped_refptr<webrtc::I420BufferInterface> i420 = buffer->ToI420();
++    if (!i420)
++        return nullptr;
++
++    AVFrame* frame = avFrameWrappingI420(WTF::move(i420));
++    if (!frame)
++        return nullptr;
++    setColorSpace(*frame, colorSpace);
++
++    auto result = VideoFrameLibav::create(frame, videoFrame.presentationTime(), videoFrame.rotation(), videoFrame.isMirrored());
++    av_frame_free(&frame);
++    return result;
++}
++
+ WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
+ 
+ } // namespace WebCore
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/libav/LibavWebRTCVideoFrame.h b/Source/WebCore/platform/mediastream/libwebrtc/libav/LibavWebRTCVideoFrame.h
+index 6c93566ed..30a0c8476 100644
+--- a/Source/WebCore/platform/mediastream/libwebrtc/libav/LibavWebRTCVideoFrame.h
++++ b/Source/WebCore/platform/mediastream/libwebrtc/libav/LibavWebRTCVideoFrame.h
+@@ -40,6 +40,8 @@ struct AVFrame;
+ 
+ namespace WebCore {
+ 
++class VideoFrameLibav;
++
+ // Frame conversion between WebCore and libwebrtc for the libav WebRTC glue,
+ // without GStreamer. libwebrtc's software codecs work on I420, so that is what
+ // both directions use.
+@@ -62,6 +64,10 @@ webrtc::scoped_refptr<webrtc::VideoFrameBuffer> webRTCVideoFrameBufferFromVideoF
+ // through ToI420(). The AVFrame carries the frame's color space.
+ RefPtr<VideoFrame> videoFrameFromWebRTCVideoFrame(const webrtc::VideoFrame&, MediaTime presentationTime);
+ 
++// Any VideoFrame as a VideoFrameLibav: itself if it is one, else an I420 copy
++// (through webRTCVideoFrameBufferFromVideoFrame), keeping its time and orientation.
++RefPtr<VideoFrameLibav> libavVideoFrameFromVideoFrame(VideoFrame&);
++
+ } // namespace WebCore
+ 
+ #endif // USE(LIBWEBRTC) && USE(LIBAV_WEBRTC)
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/libav/MediaPlayerPrivateMediaStreamLibav.cpp b/Source/WebCore/platform/mediastream/libwebrtc/libav/MediaPlayerPrivateMediaStreamLibav.cpp
+new file mode 100644
+index 000000000..b120fdbfd
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libwebrtc/libav/MediaPlayerPrivateMediaStreamLibav.cpp
+@@ -0,0 +1,458 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "MediaPlayerPrivateMediaStreamLibav.h"
++
++#if ENABLE(MEDIA_STREAM) && ENABLE(VIDEO) && USE(LIBAV_WEBRTC)
++
++#include "AudioTrackPrivateMediaStream.h"
++#include "GraphicsContext.h"
++#include "LibavWebRTCVideoFrame.h"
++#include "Logging.h"
++#include "MediaPlayer.h"
++#include "MediaStreamTrackPrivate.h"
++#include "NativeImage.h"
++#include "PlatformTimeRanges.h"
++#include "VideoFrameLibav.h"
++#include <wtf/MainThread.h>
++#include <wtf/NeverDestroyed.h>
++#include <wtf/TZoneMallocInlines.h>
++
++#if USE(COORDINATED_GRAPHICS)
++#include "CoordinatedPlatformLayerBufferProxy.h"
++#if USE(SKIA) && !USE(TEXTURE_MAPPER)
++#include "CoordinatedPlatformLayerBufferSkiaImage.h"
++#endif
++#endif
++
++namespace WebCore {
++
++WTF_MAKE_TZONE_ALLOCATED_IMPL(MediaPlayerPrivateMediaStreamLibav);
++
++class MediaPlayerFactoryMediaStreamLibav final : public MediaPlayerFactory {
++    WTF_MAKE_TZONE_ALLOCATED(MediaPlayerFactoryMediaStreamLibav);
++    WTF_OVERRIDE_DELETE_FOR_CHECKED_PTR(MediaPlayerFactoryMediaStreamLibav);
++private:
++    MediaPlayerEnums::MediaEngineIdentifier identifier() const final { return MediaPlayerEnums::MediaEngineIdentifier::LibavMediaStream; }
++
++    Ref<MediaPlayerPrivateInterface> createMediaEnginePlayer(MediaPlayer& player) const final
++    {
++        return adoptRef(*new MediaPlayerPrivateMediaStreamLibav(player));
++    }
++
++    void getSupportedTypes(HashSet<String>&) const final { }
++
++    MediaPlayer::SupportsType supportsTypeAndCodecs(const MediaEngineSupportParameters& parameters) const final
++    {
++        return MediaPlayerPrivateMediaStreamLibav::supportsType(parameters);
++    }
++};
++
++WTF_MAKE_TZONE_ALLOCATED_IMPL(MediaPlayerFactoryMediaStreamLibav);
++
++void MediaPlayerPrivateMediaStreamLibav::registerMediaEngine(MediaEngineRegistrar registrar)
++{
++    registrar(makeUnique<MediaPlayerFactoryMediaStreamLibav>());
++}
++
++MediaPlayer::SupportsType MediaPlayerPrivateMediaStreamLibav::supportsType(const MediaEngineSupportParameters& parameters)
++{
++    return parameters.platformType == PlatformMediaDecodingType::MediaStream ? MediaPlayer::SupportsType::IsSupported : MediaPlayer::SupportsType::IsNotSupported;
++}
++
++MediaPlayerPrivateMediaStreamLibav::MediaPlayerPrivateMediaStreamLibav(MediaPlayer& player)
++    : m_player(player)
++{
++}
++
++MediaPlayerPrivateMediaStreamLibav::~MediaPlayerPrivateMediaStreamLibav()
++{
++    stopObserving();
++}
++
++void MediaPlayerPrivateMediaStreamLibav::load(const String&)
++{
++    m_networkState = MediaPlayer::NetworkState::FormatError;
++    if (RefPtr player = m_player.get())
++        player->networkStateChanged();
++}
++
++#if ENABLE(MEDIA_SOURCE)
++void MediaPlayerPrivateMediaStreamLibav::load(const URL&, const LoadOptions&, MediaSourcePrivateClient&)
++{
++    load(String { });
++}
++#endif
++
++void MediaPlayerPrivateMediaStreamLibav::load(MediaStreamPrivate& stream)
++{
++    ASSERT(isMainThread());
++    stopObserving();
++    m_mediaStream = &stream;
++    stream.addObserver(*this);
++
++    m_networkState = MediaPlayer::NetworkState::Loading;
++    if (RefPtr player = m_player.get())
++        player->networkStateChanged();
++
++    updateTracks();
++    setReadyState(MediaPlayer::ReadyState::HaveMetadata);
++    updateReadyState();
++
++    m_networkState = MediaPlayer::NetworkState::Idle;
++    if (RefPtr player = m_player.get())
++        player->networkStateChanged();
++}
++
++void MediaPlayerPrivateMediaStreamLibav::cancelLoad()
++{
++    stopObserving();
++}
++
++void MediaPlayerPrivateMediaStreamLibav::stopObserving()
++{
++    if (m_videoTrack) {
++        m_videoTrack->source().removeVideoFrameObserver(*this);
++        m_videoTrack = nullptr;
++    }
++    for (auto& track : m_audioTracks) {
++        track->pause();
++        track->clear();
++    }
++    m_audioTracks.clear();
++    if (RefPtr stream = std::exchange(m_mediaStream, nullptr))
++        stream->removeObserver(*this);
++}
++
++void MediaPlayerPrivateMediaStreamLibav::updateTracks()
++{
++    ASSERT(isMainThread());
++    if (!m_mediaStream)
++        return;
++
++    // Video: the stream's active video track.
++    RefPtr videoTrack = m_mediaStream->activeVideoTrack();
++    if (videoTrack != m_videoTrack) {
++        if (m_videoTrack)
++            m_videoTrack->source().removeVideoFrameObserver(*this);
++        m_videoTrack = videoTrack;
++        if (m_videoTrack) {
++            auto& settings = m_videoTrack->settings();
++            if (settings.width() && settings.height() && m_naturalSize.isEmpty())
++                m_naturalSize = FloatSize(settings.width(), settings.height());
++            m_videoTrack->source().addVideoFrameObserver(*this);
++        }
++    }
++
++    // Audio: one AudioTrackPrivateMediaStream per live audio track.
++    Vector<Ref<AudioTrackPrivateMediaStream>> audioTracks;
++    m_mediaStream->forEachTrack([&](MediaStreamTrackPrivate& track) {
++        if (!track.isAudio() || track.ended())
++            return;
++        for (auto& existing : m_audioTracks) {
++            if (&existing->streamTrack() == &track) {
++                audioTracks.append(existing.copyRef());
++                return;
++            }
++        }
++        auto audioTrack = AudioTrackPrivateMediaStream::create(track);
++        audioTrack->setTrackIndex(audioTracks.size());
++        audioTrack->setVolume(m_volume);
++        audioTrack->setMuted(m_muted);
++        if (!m_paused)
++            audioTrack->play();
++        audioTracks.append(WTF::move(audioTrack));
++    });
++    for (auto& existing : m_audioTracks) {
++        if (!audioTracks.containsIf([&](auto& track) { return track.ptr() == existing.ptr(); })) {
++            existing->pause();
++            existing->clear();
++        }
++    }
++    m_audioTracks = WTF::move(audioTracks);
++
++    if (RefPtr player = m_player.get())
++        player->characteristicChanged();
++}
++
++void MediaPlayerPrivateMediaStreamLibav::updateReadyState()
++{
++    // Audio-only streams are ready at once; with video, after the first frame.
++    bool hasFrame;
++    {
++        Locker locker { m_frameLock };
++        hasFrame = !!m_currentFrame;
++    }
++    if (!m_videoTrack || hasFrame)
++        setReadyState(MediaPlayer::ReadyState::HaveEnoughData);
++}
++
++void MediaPlayerPrivateMediaStreamLibav::setReadyState(MediaPlayer::ReadyState state)
++{
++    if (m_readyState == state)
++        return;
++    m_readyState = state;
++    if (RefPtr player = m_player.get())
++        player->readyStateChanged();
++}
++
++void MediaPlayerPrivateMediaStreamLibav::characteristicsChanged()
++{
++    updateTracks();
++    updateReadyState();
++}
++
++void MediaPlayerPrivateMediaStreamLibav::activeStatusChanged()
++{
++    updateTracks();
++}
++
++void MediaPlayerPrivateMediaStreamLibav::didAddTrack(MediaStreamTrackPrivate&)
++{
++    updateTracks();
++    updateReadyState();
++}
++
++void MediaPlayerPrivateMediaStreamLibav::didRemoveTrack(MediaStreamTrackPrivate&)
++{
++    updateTracks();
++}
++
++void MediaPlayerPrivateMediaStreamLibav::play()
++{
++    if (!m_paused)
++        return;
++    m_paused = false;
++    m_playStartTime = MonotonicTime::now();
++    for (auto& track : m_audioTracks)
++        track->play();
++    if (RefPtr player = m_player.get())
++        player->playbackStateChanged();
++}
++
++void MediaPlayerPrivateMediaStreamLibav::pause()
++{
++    if (m_paused)
++        return;
++    m_pausedTime = currentTime();
++    m_paused = true;
++    for (auto& track : m_audioTracks)
++        track->pause();
++    if (RefPtr player = m_player.get())
++        player->playbackStateChanged();
++}
++
++MediaTime MediaPlayerPrivateMediaStreamLibav::currentTime() const
++{
++    if (m_paused)
++        return m_pausedTime;
++    return m_pausedTime + MediaTime::createWithSeconds(MonotonicTime::now() - m_playStartTime);
++}
++
++Ref<MediaTimePromise> MediaPlayerPrivateMediaStreamLibav::seekToTarget(const SeekTarget&)
++{
++    // Live streams don't seek.
++    return MediaTimePromise::createAndResolve(currentTime());
++}
++
++void MediaPlayerPrivateMediaStreamLibav::setVolume(float volume)
++{
++    m_volume = volume;
++    for (auto& track : m_audioTracks)
++        track->setVolume(volume);
++}
++
++void MediaPlayerPrivateMediaStreamLibav::setMuted(bool muted)
++{
++    m_muted = muted;
++    for (auto& track : m_audioTracks)
++        track->setMuted(muted);
++}
++
++FloatSize MediaPlayerPrivateMediaStreamLibav::naturalSize() const
++{
++    return m_naturalSize;
++}
++
++bool MediaPlayerPrivateMediaStreamLibav::hasVideo() const
++{
++    return !!m_videoTrack;
++}
++
++bool MediaPlayerPrivateMediaStreamLibav::hasAudio() const
++{
++    return !m_audioTracks.isEmpty();
++}
++
++const PlatformTimeRanges& MediaPlayerPrivateMediaStreamLibav::buffered() const
++{
++    return PlatformTimeRanges::emptyRanges();
++}
++
++void MediaPlayerPrivateMediaStreamLibav::videoFrameAvailable(VideoFrame& videoFrame, VideoFrameTimeMetadata)
++{
++    // Remote and libav capture tracks deliver VideoFrameLibav; other frames
++    // (canvas captures, GStreamer sources) are copied to I420.
++    RefPtr frame = libavVideoFrameFromVideoFrame(videoFrame);
++    if (!frame)
++        return;
++
++    {
++        Locker locker { m_frameLock };
++        m_currentFrame = frame;
++    }
++    ++m_presentedFrames;
++    pushFrameToCompositor(*frame, false);
++
++    if (!m_mainThreadUpdatePending.exchange(true)) {
++        callOnMainThread([weakThis = ThreadSafeWeakPtr { *this }] {
++            if (RefPtr self = weakThis.get())
++                self->didPresentFrame();
++        });
++    }
++}
++
++void MediaPlayerPrivateMediaStreamLibav::didPresentFrame()
++{
++    m_mainThreadUpdatePending = false;
++    RefPtr player = m_player.get();
++    if (!player)
++        return;
++
++    RefPtr<VideoFrameLibav> frame;
++    {
++        Locker locker { m_frameLock };
++        frame = m_currentFrame;
++    }
++    if (!frame)
++        return;
++
++    FloatSize size = frame->rotatedSize();
++    if (!size.isEmpty() && size != m_naturalSize) {
++        m_naturalSize = size;
++        player->sizeChanged();
++    }
++    if (!m_didSignalFirstFrame) {
++        m_didSignalFirstFrame = true;
++        updateReadyState();
++        player->firstVideoFrameAvailable();
++    }
++    if (!m_acceleratedForPresentation)
++        player->repaint();
++}
++
++#if USE(COORDINATED_GRAPHICS)
++void MediaPlayerPrivateMediaStreamLibav::setPlatformLayerBufferProxy(Ref<CoordinatedPlatformLayerBufferProxy>&& proxy)
++{
++    RefPtr<VideoFrameLibav> frame;
++    {
++        Locker locker { m_frameLock };
++        m_contentsBufferProxy = WTF::move(proxy);
++        frame = m_currentFrame;
++    }
++    m_acceleratedForPresentation = true;
++    if (frame)
++        pushFrameToCompositor(*frame, true);
++}
++
++RefPtr<CoordinatedPlatformLayerBufferProxy> MediaPlayerPrivateMediaStreamLibav::platformLayerBufferProxy() const
++{
++    Locker locker { m_frameLock };
++    return m_contentsBufferProxy;
++}
++#endif
++
++void MediaPlayerPrivateMediaStreamLibav::pushFrameToCompositor(VideoFrameLibav& frame, bool isInitialBuffer)
++{
++    // As MediaPlayerPrivateLibav: a raster Skia image the compositor uploads.
++#if USE(COORDINATED_GRAPHICS) && USE(SKIA) && !USE(TEXTURE_MAPPER)
++    RefPtr<CoordinatedPlatformLayerBufferProxy> proxy;
++    {
++        Locker locker { m_frameLock };
++        proxy = m_contentsBufferProxy;
++    }
++    if (!proxy || !proxy->isValid())
++        return;
++
++    auto image = frame.skiaImage();
++    if (!image)
++        return;
++
++    auto rotation = CoordinatedPlatformLayerBuffer::Rotation::None;
++    switch (frame.rotation()) {
++    case VideoFrame::Rotation::Right:
++        rotation = CoordinatedPlatformLayerBuffer::Rotation::Right;
++        break;
++    case VideoFrame::Rotation::UpsideDown:
++        rotation = CoordinatedPlatformLayerBuffer::Rotation::UpsideDown;
++        break;
++    case VideoFrame::Rotation::Left:
++        rotation = CoordinatedPlatformLayerBuffer::Rotation::Left;
++        break;
++    case VideoFrame::Rotation::None:
++        break;
++    }
++    auto alphaMode = image->isOpaque() ? CoordinatedPlatformLayerBuffer::AlphaMode::Opaque : CoordinatedPlatformLayerBuffer::AlphaMode::Unpremultiplied;
++    auto buffer = makeUnique<CoordinatedPlatformLayerBufferSkiaImage>(WTF::move(image), alphaMode, rotation);
++    if (isInitialBuffer)
++        proxy->setInitialDisplayBuffer(WTF::move(buffer));
++    else
++        proxy->setDisplayBuffer(WTF::move(buffer));
++#else
++    UNUSED_PARAM(frame);
++    UNUSED_PARAM(isInitialBuffer);
++#endif
++}
++
++void MediaPlayerPrivateMediaStreamLibav::paint(GraphicsContext& context, const FloatRect& rect)
++{
++    if (context.paintingDisabled() || rect.isEmpty())
++        return;
++    auto image = nativeImageForCurrentTime();
++    if (!image)
++        return;
++    context.drawNativeImage(*image, rect, FloatRect { { }, image->size() });
++}
++
++RefPtr<VideoFrame> MediaPlayerPrivateMediaStreamLibav::videoFrameForCurrentTime()
++{
++    Locker locker { m_frameLock };
++    return m_currentFrame;
++}
++
++RefPtr<NativeImage> MediaPlayerPrivateMediaStreamLibav::nativeImageForCurrentTime()
++{
++    RefPtr<VideoFrameLibav> frame;
++    {
++        Locker locker { m_frameLock };
++        frame = m_currentFrame;
++    }
++    return frame ? frame->nativeImage() : nullptr;
++}
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_STREAM) && ENABLE(VIDEO) && USE(LIBAV_WEBRTC)
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/libav/MediaPlayerPrivateMediaStreamLibav.h b/Source/WebCore/platform/mediastream/libwebrtc/libav/MediaPlayerPrivateMediaStreamLibav.h
+new file mode 100644
+index 000000000..2e9cc8bdf
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libwebrtc/libav/MediaPlayerPrivateMediaStreamLibav.h
+@@ -0,0 +1,166 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(MEDIA_STREAM) && ENABLE(VIDEO) && USE(LIBAV_WEBRTC)
++
++#include "ColorSpace.h"
++#include "MediaPlayerPrivate.h"
++#include "MediaStreamPrivate.h"
++#include "RealtimeMediaSource.h"
++#include <wtf/Lock.h>
++#include <wtf/MonotonicTime.h>
++#include <wtf/ThreadSafeWeakPtr.h>
++#include <wtf/Vector.h>
++
++namespace WebCore {
++
++class AudioTrackPrivateMediaStream;
++class CoordinatedPlatformLayerBufferProxy;
++class MediaStreamTrackPrivate;
++class VideoFrameLibav;
++
++// The player for <video>/<audio> elements whose srcObject is a MediaStream
++// (remote WebRTC tracks, local capture, canvas captures), without GStreamer:
++// the active video track's frames, as VideoFrameLibav, go straight to the
++// compositor (as MediaPlayerPrivateLibav does); each audio track plays through
++// AudioTrackPrivateMediaStream, whose renderer is AudioMediaStreamTrackRendererLibav
++// on AudioOutputLibav. Registered ahead of GStreamer with USE(LIBAV_WEBRTC),
++// whose remote tracks carry libav frames GStreamer's player can't take.
++class MediaPlayerPrivateMediaStreamLibav final
++    : public MediaPlayerPrivateInterface
++    , public ThreadSafeRefCountedAndCanMakeThreadSafeWeakPtr<MediaPlayerPrivateMediaStreamLibav, WTF::DestructionThread::Main>
++    , private MediaStreamPrivateObserver
++    , private RealtimeMediaSource::VideoFrameObserver {
++    WTF_MAKE_TZONE_ALLOCATED(MediaPlayerPrivateMediaStreamLibav);
++public:
++    void ref() const final { ThreadSafeRefCountedAndCanMakeThreadSafeWeakPtr::ref(); }
++    void deref() const final { ThreadSafeRefCountedAndCanMakeThreadSafeWeakPtr::deref(); }
++
++    explicit MediaPlayerPrivateMediaStreamLibav(MediaPlayer&);
++    ~MediaPlayerPrivateMediaStreamLibav();
++
++    static void registerMediaEngine(MediaEngineRegistrar);
++    static MediaPlayer::SupportsType supportsType(const MediaEngineSupportParameters&);
++
++    constexpr MediaPlayerType mediaPlayerType() const final { return MediaPlayerType::LibavMediaStream; }
++
++    void load(const String&) final;
++#if ENABLE(MEDIA_SOURCE)
++    void load(const URL&, const LoadOptions&, MediaSourcePrivateClient&) final;
++#endif
++    void load(MediaStreamPrivate&) final;
++    void cancelLoad() final;
++
++    void play() final;
++    void pause() final;
++    bool paused() const final { return m_paused; }
++
++    FloatSize naturalSize() const final;
++    bool hasVideo() const final;
++    bool hasAudio() const final;
++    void setPageIsVisible(bool) final { }
++
++    MediaTime duration() const final { return MediaTime::positiveInfiniteTime(); }
++    MediaTime currentTime() const final;
++    bool timeIsProgressing() const final { return !m_paused; }
++    Ref<MediaTimePromise> seekToTarget(const SeekTarget&) final;
++    MediaTime maxTimeSeekable() const final { return MediaTime::zeroTime(); }
++
++    void setVolume(float) final;
++    float volume() const final { return m_volume; }
++    void setMuted(bool) final;
++
++    MediaPlayer::NetworkState networkState() const final { return m_networkState; }
++    MediaPlayer::ReadyState readyState() const final { return m_readyState; }
++
++    const PlatformTimeRanges& buffered() const final;
++    bool didLoadingProgress() const final { return true; }
++
++    void paint(GraphicsContext&, const FloatRect&) final;
++    RefPtr<VideoFrame> videoFrameForCurrentTime() final;
++    RefPtr<NativeImage> nativeImageForCurrentTime() final;
++    ColorSpace colorSpace() final { return ColorSpace::SRGB(); }
++
++    bool supportsAcceleratedRendering() const final { return true; }
++    void acceleratedRenderingStateChanged() final { }
++#if USE(COORDINATED_GRAPHICS)
++    void setPlatformLayerBufferProxy(Ref<CoordinatedPlatformLayerBufferProxy>&&) final;
++    RefPtr<CoordinatedPlatformLayerBufferProxy> platformLayerBufferProxy() const final;
++#endif
++
++    bool didPassCORSAccessCheck() const final { return true; }
++
++    unsigned decodedFrameCount() const final { return m_presentedFrames; }
++    unsigned droppedFrameCount() const final { return 0; }
++
++    String engineDescription() const final { return "Libav MediaStream"_s; }
++
++private:
++    // MediaStreamPrivateObserver
++    void characteristicsChanged() final;
++    void activeStatusChanged() final;
++    void didAddTrack(MediaStreamTrackPrivate&) final;
++    void didRemoveTrack(MediaStreamTrackPrivate&) final;
++
++    // RealtimeMediaSource::VideoFrameObserver, on a background thread.
++    void videoFrameAvailable(VideoFrame&, VideoFrameTimeMetadata) final;
++
++    void updateTracks();
++    void updateReadyState();
++    void setReadyState(MediaPlayer::ReadyState);
++    void stopObserving();
++    void pushFrameToCompositor(VideoFrameLibav&, bool isInitialBuffer);
++    void didPresentFrame();
++
++    ThreadSafeWeakPtr<MediaPlayer> m_player;
++    RefPtr<MediaStreamPrivate> m_mediaStream;
++
++    // Main thread.
++    MediaPlayer::NetworkState m_networkState { MediaPlayer::NetworkState::Empty };
++    MediaPlayer::ReadyState m_readyState { MediaPlayer::ReadyState::HaveNothing };
++    bool m_paused { true };
++    float m_volume { 1 };
++    bool m_muted { false };
++    bool m_didSignalFirstFrame { false };
++    FloatSize m_naturalSize;
++    RefPtr<MediaStreamTrackPrivate> m_videoTrack;
++    Vector<Ref<AudioTrackPrivateMediaStream>> m_audioTracks;
++    MonotonicTime m_playStartTime;
++    MediaTime m_pausedTime { MediaTime::zeroTime() };
++
++    // Any thread.
++    mutable Lock m_frameLock;
++    RefPtr<VideoFrameLibav> m_currentFrame WTF_GUARDED_BY_LOCK(m_frameLock);
++    RefPtr<CoordinatedPlatformLayerBufferProxy> m_contentsBufferProxy WTF_GUARDED_BY_LOCK(m_frameLock);
++    std::atomic<bool> m_acceleratedForPresentation { false };
++    std::atomic<bool> m_mainThreadUpdatePending { false };
++    std::atomic<unsigned> m_presentedFrames { 0 };
++};
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_STREAM) && ENABLE(VIDEO) && USE(LIBAV_WEBRTC)
+diff --git a/Source/WebCore/platform/mediastream/libwebrtc/libav/MediaStreamAudioSourceLibav.cpp b/Source/WebCore/platform/mediastream/libwebrtc/libav/MediaStreamAudioSourceLibav.cpp
+new file mode 100644
+index 000000000..1821c71e8
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libwebrtc/libav/MediaStreamAudioSourceLibav.cpp
+@@ -0,0 +1,95 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "MediaStreamAudioSource.h"
++
++#if ENABLE(MEDIA_STREAM) && ENABLE(WEB_AUDIO) && USE(LIBAV_WEBRTC)
++
++#include "AudioBus.h"
++#include "AudioChannel.h"
++#include "LibavAudioData.h"
++#include "Logging.h"
++#include <wtf/MonotonicTime.h>
++
++extern "C" {
++#include <libavutil/channel_layout.h>
++#include <libavutil/frame.h>
++}
++
++namespace WebCore {
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++// MediaStreamAudioDestinationNode's track: each render quantum of the Web
++// Audio graph becomes planar float LibavAudioData, which libav consumers
++// (RealtimeOutgoingAudioSourceLibav, AudioMediaStreamTrackRendererLibav) read.
++void MediaStreamAudioSource::consumeAudio(AudioBus& bus, size_t numberOfFrames)
++{
++    unsigned channels = bus.numberOfChannels();
++    if (!channels || !numberOfFrames)
++        return;
++
++    // Called on the Web Audio rendering thread.
++    DisableMallocRestrictionsForCurrentThreadScope disableMallocRestrictions;
++
++    int sampleRate = static_cast<int>(m_currentSettings.sampleRate());
++    AVFrame* frame = av_frame_alloc();
++    if (!frame)
++        return;
++    frame->format = AV_SAMPLE_FMT_FLTP;
++    frame->sample_rate = sampleRate;
++    frame->nb_samples = numberOfFrames;
++    av_channel_layout_default(&frame->ch_layout, channels);
++    if (av_frame_get_buffer(frame, 0) < 0) {
++        av_frame_free(&frame);
++        return;
++    }
++
++    for (unsigned channel = 0; channel < channels; ++channel) {
++        auto* destination = reinterpret_cast<float*>(frame->extended_data[channel]);
++        auto source = bus.channel(channel)->span();
++        size_t count = std::min(numberOfFrames, source.size());
++        memcpy(destination, source.data(), count * sizeof(float));
++        if (count < numberOfFrames)
++            memset(destination + count, 0, (numberOfFrames - count) * sizeof(float));
++    }
++
++    if (m_baseTime.isInvalid())
++        m_baseTime = MediaTime::createWithSeconds(MonotonicTime::now().secondsSinceEpoch());
++    auto mediaTime = m_baseTime + MediaTime(m_numberOfFrames, sampleRate);
++    frame->pts = m_numberOfFrames;
++    m_numberOfFrames += numberOfFrames;
++
++    LibavAudioData data(frame);
++    av_frame_free(&frame);
++    audioSamplesAvailable(mediaTime, data, LibavAudioStreamDescription(AV_SAMPLE_FMT_FLTP, sampleRate, channels), numberOfFrames);
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++} // namespace WebCore
++
++#endif // ENABLE(MEDIA_STREAM) && ENABLE(WEB_AUDIO) && USE(LIBAV_WEBRTC)
+diff --git a/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in b/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in
+index 332a6e17b..f85c96e70 100644
+--- a/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in
++++ b/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in
+@@ -3321,7 +3321,8 @@ enum class WebCore::MediaPlayerMediaEngineIdentifier : uint8_t {
+     CocoaWebM,
+     WirelessPlayback,
+     Libav,
+-    LibavMSE
++    LibavMSE,
++    LibavMediaStream
+ };
+ 
+ enum class WebCore::MediaPlayerWirelessPlaybackTargetType : uint8_t {
+diff --git a/Source/WebKit/WebProcess/GPU/media/MediaPlayerPrivateRemote.cpp b/Source/WebKit/WebProcess/GPU/media/MediaPlayerPrivateRemote.cpp
+index dc47766e9..3c77d2518 100644
+--- a/Source/WebKit/WebProcess/GPU/media/MediaPlayerPrivateRemote.cpp
++++ b/Source/WebKit/WebProcess/GPU/media/MediaPlayerPrivateRemote.cpp
+@@ -1737,6 +1737,7 @@ bool MediaPlayerPrivateRemote::supportsLinearMediaPlayer() const
+     case MediaPlayerMediaEngineIdentifier::WirelessPlayback:
+     case MediaPlayerMediaEngineIdentifier::Libav:
+     case MediaPlayerMediaEngineIdentifier::LibavMSE:
++    case MediaPlayerMediaEngineIdentifier::LibavMediaStream:
+         return false;
+     }
+ 

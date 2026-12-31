@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<!-- Copyright (C) 2026 Joseph Maloney. SPDX-License-Identifier: BSD-2-Clause -->
+<!-- MSE: append a file in chunks, play past 1.5 s, seek to 3 s, check it plays on.
+     ?src=file&type=mime -->
+<html><body><video id=v width=320 height=240></video><script>
+const q = new URLSearchParams(location.search);
+const src = q.get('src'), type = q.get('type');
+const v = document.getElementById('v');
+const log = m => console.log('mse: ' + m);
+const fail = m => { log('FAIL ' + m); document.title = 'FAIL ' + m; };
+// `what` is a function, so the failure message shows the state at the timeout.
+const waitFor = (cond, ms, what) => new Promise((res, rej) => {
+  const t0 = performance.now();
+  (function poll() { if (cond()) return res(); if (performance.now() - t0 > ms) return rej(what()); setTimeout(poll, 100); })();
+});
+(async () => {
+  try {
+    if (!MediaSource.isTypeSupported(type)) return fail('isTypeSupported false for ' + type);
+    const ms = new MediaSource();
+    v.src = URL.createObjectURL(ms);
+    await new Promise(r => ms.addEventListener('sourceopen', r, { once: true }));
+    const sb = ms.addSourceBuffer(type);
+    const data = new Uint8Array(await (await fetch(src)).arrayBuffer());
+    for (let i = 0; i < data.length; i += 65536) {
+      sb.appendBuffer(data.subarray(i, i + 65536));
+      await new Promise((r, j) => { sb.addEventListener('updateend', r, { once: true }); sb.addEventListener('error', () => j('append error'), { once: true }); });
+    }
+    ms.endOfStream();
+    log('buffered ' + sb.buffered.start(0).toFixed(2) + '-' + sb.buffered.end(0).toFixed(2) + ' duration ' + v.duration);
+    await v.play();
+    await waitFor(() => v.currentTime > 1.5, 15000, () => 'no progress to 1.5 s (t=' + v.currentTime + ')');
+    log('played to ' + v.currentTime.toFixed(2) + ' size ' + v.videoWidth + 'x' + v.videoHeight);
+    v.currentTime = 3.0;
+    await new Promise(r => v.addEventListener('seeked', r, { once: true }));
+    log('seeked to ' + v.currentTime.toFixed(2));
+    await waitFor(() => v.currentTime > 3.3, 10000, () => 'no progress after seek (t=' + v.currentTime + ')');
+    await waitFor(() => v.ended, 10000, () => 'never ended (t=' + v.currentTime + ' d=' + v.duration + ')');
+    document.title = 'DONE mse ' + type + ' t=' + v.currentTime.toFixed(2) + ' ' + v.videoWidth + 'x' + v.videoHeight;
+  } catch (e) { fail(String(e) + (v.error ? ' media error ' + v.error.code + ' ' + v.error.message : '')); }
+})();
+</script></body></html>

@@ -24,8 +24,16 @@
 -DUSE_GBM=OFF
 -DUSE_LIBDRM=ON
 
-# Media and WebRTC: always on (GStreamer, libwebrtc)
--DUSE_GSTREAMER=ON
+# Media and WebRTC: always on (FFmpeg's libav, libwebrtc)
+# No GStreamer (webkit-engine#41): every media area is on the libav media
+# engine (patches 0017-0027). Sound goes out on OSS (FreeBSD) or ALSA (Linux);
+# cameras, microphones and screens come from media plugins
+# (webkit-media-plugins), loaded from WKMEDIA_PLUGIN_PATH.
+-DUSE_GSTREAMER=OFF
+-DUSE_LIBAV=ON
+-DUSE_LIBAV_WEBAUDIO=ON
+-DUSE_LIBAV_CAPTURE=ON
+-DUSE_LIBAV_WEBRTC=ON
 -DENABLE_VIDEO=ON
 -DENABLE_WEB_AUDIO=ON
 -DENABLE_MEDIA_SOURCE=ON

@@ -1,0 +1,1074 @@
+From: Joseph Maloney
+Subject: [libav] Microphones into Web Audio; capture and audio outputs give their devices back (phases 2, 4, #37 #39)
+
+Found testing Browser.app on NextBSD: meeting sites could not unmute the
+microphone, because createMediaStreamSource() had no audio source provider
+without GStreamer; each attempt opened the microphone again, and every media
+element held a running audio output from creation to destruction.
+
+- libav: Web Audio input from MediaStream tracks (createMediaStreamSource)
+- libav: one plugin stream per microphone, shared by its capture sources
+- libav: a stopped audio output gives its device back
+- libav: media players run their audio output only while playing
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/Source/WebCore/platform/LibavCapture.cmake b/Source/WebCore/platform/LibavCapture.cmake
+index 05fa3c344..9c927fd04 100644
+--- a/Source/WebCore/platform/LibavCapture.cmake
++++ b/Source/WebCore/platform/LibavCapture.cmake
+@@ -29,6 +29,14 @@ if (ENABLE_MEDIA_STREAM AND USE_LIBAV_CAPTURE)
+     list(APPEND WebCore_LIBRARIES
+         ${CMAKE_DL_LIBS}
+     )
++
++    # createMediaStreamSource() on tracks whose sources emit LibavAudioData
++    # (MediaStreamTrackPrivate::createAudioSourceProvider()).
++    if (ENABLE_WEB_AUDIO)
++        list(APPEND WebCore_SOURCES
++            platform/mediastream/libav/MediaStreamTrackAudioSourceProviderLibav.cpp
++        )
++    endif ()
+ endif ()
+ 
+ # WebKit's mock capture devices (MockRealtimeMediaSourceCenter) on libav when
+diff --git a/Source/WebCore/platform/audio/libav/LibavAudioSink.cpp b/Source/WebCore/platform/audio/libav/LibavAudioSink.cpp
+index fd531224f..240f625c3 100644
+--- a/Source/WebCore/platform/audio/libav/LibavAudioSink.cpp
++++ b/Source/WebCore/platform/audio/libav/LibavAudioSink.cpp
+@@ -234,10 +234,18 @@ public:
+ 
+     ~LibavAudioSinkFile() final
+     {
+-        if (m_file) {
+-            writeHeader();
+-            fclose(m_file);
+-        }
++        close();
++    }
++
++    // Like a device, the file is held only while the output is open (tests count the
++    // descriptors); reopened, it goes on where it stopped.
++    void close() final
++    {
++        if (!m_file)
++            return;
++        writeHeader();
++        fclose(m_file);
++        m_file = nullptr;
+     }
+ 
+     const char* name() const final { return "file"; }
+@@ -245,11 +253,23 @@ public:
+     bool open(const Format& requested, Format& actual, std::string& error) final
+     {
+         LibavAudioSinkClocked::open(requested, actual, error);
++        if (m_file)
++            return true;
++        if (m_wasOpened) {
++            m_file = fopen(m_path.c_str(), "r+b");
++            if (m_file && !fseek(m_file, 0, SEEK_END))
++                return true;
++            if (m_file)
++                fclose(m_file);
++            m_file = nullptr;
++        }
+         m_file = fopen(m_path.c_str(), "wb");
++        m_dataBytes = 0;
+         if (!m_file) {
+             error = "cannot create " + m_path + ": " + strerror(errno);
+             return false;
+         }
++        m_wasOpened = true;
+         writeHeader();
+         return true;
+     }
+@@ -323,6 +343,7 @@ private:
+ 
+     std::string m_path;
+     FILE* m_file { nullptr };
++    bool m_wasOpened { false };
+     uint64_t m_dataBytes { 0 };
+     uint64_t m_bytesSinceHeader { 0 };
+     std::vector<short> m_scratch;
+diff --git a/Source/WebCore/platform/audio/libav/LibavAudioSink.h b/Source/WebCore/platform/audio/libav/LibavAudioSink.h
+index baf6806d4..17a616d26 100644
+--- a/Source/WebCore/platform/audio/libav/LibavAudioSink.h
++++ b/Source/WebCore/platform/audio/libav/LibavAudioSink.h
+@@ -76,6 +76,10 @@ public:
+ 
+     // Drops what is queued (stop or pause). Called after the writing thread has finished.
+     virtual void stop() = 0;
++
++    // Gives the device back (after stop()), so a stopped output holds no device; open() may
++    // be called again afterwards. Sinks that hold nothing the system runs short of keep it.
++    virtual void close() { }
+ };
+ 
+ // Seam for phase 4: a media plugin (pkgdemon/webkit-media-plugins, e.g. NextBSD's audiod)
+diff --git a/Source/WebCore/platform/audio/libav/LibavAudioSinkALSA.cpp b/Source/WebCore/platform/audio/libav/LibavAudioSinkALSA.cpp
+index 0f61bfe68..61ae6fd1c 100644
+--- a/Source/WebCore/platform/audio/libav/LibavAudioSinkALSA.cpp
++++ b/Source/WebCore/platform/audio/libav/LibavAudioSinkALSA.cpp
+@@ -133,12 +133,19 @@ public:
+     }
+ 
+     ~LibavAudioSinkALSA() final
++    {
++        close();
++    }
++
++    void close() final
+     {
+         if (m_pcm)
+             m_alsa->close(m_pcm);
+-        for (int fd : m_wake) {
++        m_pcm = nullptr;
++        for (int& fd : m_wake) {
+             if (fd >= 0)
+                 ::close(fd);
++            fd = -1;
+         }
+     }
+ 
+diff --git a/Source/WebCore/platform/audio/libav/LibavAudioSinkOSS.cpp b/Source/WebCore/platform/audio/libav/LibavAudioSinkOSS.cpp
+index 4963fac3e..c30d9ca41 100644
+--- a/Source/WebCore/platform/audio/libav/LibavAudioSinkOSS.cpp
++++ b/Source/WebCore/platform/audio/libav/LibavAudioSinkOSS.cpp
+@@ -55,12 +55,19 @@ public:
+     }
+ 
+     ~LibavAudioSinkOSS() final
++    {
++        close();
++    }
++
++    void close() final
+     {
+         if (m_fd >= 0)
+             ::close(m_fd);
+-        for (int fd : m_wake) {
++        m_fd = -1;
++        for (int& fd : m_wake) {
+             if (fd >= 0)
+                 ::close(fd);
++            fd = -1;
+         }
+     }
+ 
+diff --git a/Source/WebCore/platform/audio/libav/LibavAudioStream.cpp b/Source/WebCore/platform/audio/libav/LibavAudioStream.cpp
+index 7877d734b..9fa79d277 100644
+--- a/Source/WebCore/platform/audio/libav/LibavAudioStream.cpp
++++ b/Source/WebCore/platform/audio/libav/LibavAudioStream.cpp
+@@ -31,6 +31,9 @@
+ #include "LibavAudioSink.h"
+ #include <algorithm>
+ #include <cmath>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
+ #include <pthread.h>
+ #if defined(__FreeBSD__) || defined(__DragonFly__)
+ #include <pthread_np.h>
+@@ -91,12 +94,48 @@ bool LibavAudioStream::initialize(std::string& error)
+         return false;
+     }
+ 
++    return openSink(error);
++}
++
++// Device handles the outputs hold, for WEBKIT_LIBAV_DEBUG=1.
++static std::atomic<unsigned> openSinks;
++static std::atomic<uint64_t> sinksOpened;
++static std::atomic<uint64_t> sinksClosed;
++
++static bool audioDebugEnabled()
++{
++    static const bool enabled = [] {
++        const char* value = getenv("WEBKIT_LIBAV_DEBUG");
++        return value && !strcmp(value, "1");
++    }();
++    return enabled;
++}
++
++static void logSinkCount(const char* what, const char* sinkName)
++{
++    if (audioDebugEnabled())
++        fprintf(stderr, "AudioOutputLibav: %s %s sink: open now %u, opened %llu, closed %llu\n", what, sinkName, openSinks.load(), static_cast<unsigned long long>(sinksOpened.load()), static_cast<unsigned long long>(sinksClosed.load()));
++}
++
++bool LibavAudioStream::openSink(std::string& error)
++{
+     LibavAudioSink::Format requested { m_sampleRate, m_channels };
+     LibavAudioSink::Format actual;
+-    if (!m_sink->open(requested, actual, error))
++    if (!m_sink->open(requested, actual, error)) {
++        // A half-opened device is given back now.
++        m_sink->close();
+         return false;
++    }
++    m_sinkOpen = true;
++    ++openSinks;
++    ++sinksOpened;
++    logSinkCount("opened", m_sink->name());
++    if (m_deviceRate == actual.sampleRate && m_deviceChannels == actual.channels && m_clientPeriod)
++        return true;
+     m_deviceRate = actual.sampleRate;
+     m_deviceChannels = actual.channels;
++    if (m_resampler)
++        swr_free(&m_resampler);
+ 
+     if (m_deviceRate != m_sampleRate || m_deviceChannels != m_channels) {
+         AVChannelLayout inLayout, outLayout;
+@@ -131,11 +170,32 @@ void LibavAudioStream::resetCountersLocked()
+     m_contentNext = m_heard;
+ }
+ 
++void LibavAudioStream::closeSink()
++{
++    if (!m_sinkOpen)
++        return;
++    m_sink->close();
++    m_sinkOpen = false;
++    --openSinks;
++    ++sinksClosed;
++    logSinkCount("closed", m_sink->name());
++}
++
+ bool LibavAudioStream::start()
+ {
+     if (m_running)
+         return true;
+-    if (m_failed || !m_sink->prepare())
++    if (m_failed)
++        return false;
++    if (!m_sinkOpen) {
++        // stop() gave the device back: take it again.
++        std::string error;
++        if (!openSink(error)) {
++            fprintf(stderr, "AudioOutputLibav: cannot reopen the %s sink: %s\n", m_sink->name(), error.c_str());
++            return false;
++        }
++    }
++    if (!m_sink->prepare())
+         return false;
+     if (m_resampler) {
+         // Forget what was buffered before the last stop().
+@@ -154,8 +214,12 @@ bool LibavAudioStream::start()
+ 
+ void LibavAudioStream::stop()
+ {
+-    if (!m_thread.joinable())
++    // A stopped output holds no device: pages leave many media elements and AudioContexts
++    // idle, and each open device is a mixer client (and on OSS a file descriptor).
++    if (!m_thread.joinable()) {
++        closeSink();
+         return;
++    }
+     m_running = false;
+     m_sink->interrupt();
+     m_thread.join();
+@@ -171,6 +235,7 @@ void LibavAudioStream::stop()
+         m_haveSample = false;
+     }
+     m_sink->stop();
++    closeSink();
+ }
+ 
+ double LibavAudioStream::positionFrames() const
+diff --git a/Source/WebCore/platform/audio/libav/LibavAudioStream.h b/Source/WebCore/platform/audio/libav/LibavAudioStream.h
+index d073121b5..4b19cd795 100644
+--- a/Source/WebCore/platform/audio/libav/LibavAudioStream.h
++++ b/Source/WebCore/platform/audio/libav/LibavAudioStream.h
+@@ -79,6 +79,8 @@ public:
+ private:
+     LibavAudioStream(RenderFunction&&, unsigned sampleRate, unsigned channels, std::unique_ptr<LibavAudioSink>&&);
+     bool initialize(std::string& error);
++    bool openSink(std::string& error);
++    void closeSink();
+     void run();
+ 
+     using Clock = std::chrono::steady_clock;
+@@ -117,6 +119,7 @@ private:
+     std::thread m_thread;
+     std::atomic<bool> m_running { false };
+     std::atomic<bool> m_failed { false };
++    bool m_sinkOpen { false }; // stop() closes the sink, start() reopens it
+ 
+     // Shared between the output thread and position(); held only for a few instructions.
+     mutable std::mutex m_lock;
+diff --git a/Source/WebCore/platform/graphics/libav/LibavAudioRenderer.cpp b/Source/WebCore/platform/graphics/libav/LibavAudioRenderer.cpp
+index 876918142..b359173da 100644
+--- a/Source/WebCore/platform/graphics/libav/LibavAudioRenderer.cpp
++++ b/Source/WebCore/platform/graphics/libav/LibavAudioRenderer.cpp
+@@ -34,6 +34,7 @@
+ #endif
+ #include <cmath>
+ #include <wtf/MonotonicTime.h>
++#include <wtf/RunLoop.h>
+ #include <wtf/StdLibExtras.h>
+ 
+ extern "C" {
+@@ -80,7 +81,10 @@ bool LibavAudioRenderer::startOutput()
+ {
+ #if HAVE_AUDIO_OUTPUT_LIBAV
+     m_output = AudioOutputLibav::create(*this, m_outputRate, m_outputChannels);
+-    if (m_output && m_output->start()) {
++    // Opening it proved there is a device. It runs, and holds the device, only while
++    // playing (setPlaying()), so paused and preloaded elements keep no device open:
++    // stop() before any start() just gives the device back.
++    if (m_output && (m_playing ? m_output->start() : (m_output->stop(), true))) {
+         LIBAV_LOG("libav audio: output %u Hz, %u channels on %s", m_outputRate, m_outputChannels, makeUTF8CString(m_output->sinkName()).legacyCStringPointer());
+         return true;
+     }
+@@ -125,9 +129,13 @@ void LibavAudioRenderer::shutdown()
+         m_condition.notifyAll();
+     }
+ #if HAVE_AUDIO_OUTPUT_LIBAV
+-    if (m_output) {
+-        m_output->stop();
+-        m_output = nullptr;
++    {
++        Locker controlLocker { m_outputControlLock };
++        m_outputShutDown = true;
++        if (m_output) {
++            m_output->stop();
++            m_output = nullptr;
++        }
+     }
+ #endif
+     if (RefPtr thread = std::exchange(m_fallbackThread, nullptr)) {
+@@ -263,11 +271,61 @@ void LibavAudioRenderer::markEndOfStream()
+     m_endOfStream = true;
+ }
+ 
++// After a pause the output runs this long (what was queued plays out, then silence), then
++// stops and gives its device back.
++static constexpr Seconds idleOutputStopDelay = 1_s;
++
+ void LibavAudioRenderer::setPlaying(bool playing)
+ {
+     m_playing = playing;
++#if HAVE_AUDIO_OUTPUT_LIBAV
++    uint64_t generation;
++    {
++        Locker controlLocker { m_outputControlLock };
++        if (m_outputShutDown || !m_output)
++            return;
++        generation = ++m_idleGeneration;
++        if (playing) {
++            if (!m_output->isRunning() && !m_output->start())
++                LIBAV_ERROR("libav audio: cannot restart the audio output");
++            return;
++        }
++        if (!m_output->isRunning())
++            return;
++    }
++    RunLoop::mainSingleton().dispatchAfter(idleOutputStopDelay, [protectedThis = Ref { *this }, generation] {
++        protectedThis->stopIdleOutput(generation);
++    });
++#endif
+ }
+ 
++#if HAVE_AUDIO_OUTPUT_LIBAV
++void LibavAudioRenderer::stopIdleOutput(uint64_t generation)
++{
++    Locker controlLocker { m_outputControlLock };
++    if (generation != m_idleGeneration || m_playing || m_outputShutDown || !m_output || !m_output->isRunning())
++        return;
++    m_output->stop();
++
++    // Since the pause the output has only rendered silence; what it had queued and threw
++    // away was never heard and never counts in its position. Count the frames rendered
++    // the same way, so the clock lines up when it starts again.
++    uint64_t position = playedFrames();
++    Locker locker { m_lock };
++    if (m_renderedFrames <= position)
++        return;
++    while (!m_segments.isEmpty() && m_segments.last().start >= position && m_segments.size() > 1)
++        m_segments.removeLast();
++    if (!m_segments.isEmpty()) {
++        auto& last = m_segments.last();
++        if (last.start + last.length > position)
++            last.length = position > last.start ? position - last.start : 0;
++    }
++    m_renderedFrames = position;
++    m_lastRealFrameEnd = std::min(m_lastRealFrameEnd, position);
++}
++#endif
++
+ void LibavAudioRenderer::setRate(double rate)
+ {
+     if (rate > 0)
+diff --git a/Source/WebCore/platform/graphics/libav/LibavAudioRenderer.h b/Source/WebCore/platform/graphics/libav/LibavAudioRenderer.h
+index 6d365a543..2fbcc828a 100644
+--- a/Source/WebCore/platform/graphics/libav/LibavAudioRenderer.h
++++ b/Source/WebCore/platform/graphics/libav/LibavAudioRenderer.h
+@@ -117,6 +117,9 @@ public:
+ private:
+     LibavAudioRenderer(unsigned sampleRate, unsigned channels);
+     bool startOutput();
++#if HAVE_AUDIO_OUTPUT_LIBAV
++    void stopIdleOutput(uint64_t generation);
++#endif
+     void fallbackOutputLoop();
+     uint64_t playedFrames();
+     bool ensureResampler(const AVFrame&);
+@@ -141,6 +144,11 @@ private:
+ 
+ #if HAVE_AUDIO_OUTPUT_LIBAV
+     std::unique_ptr<AudioOutputLibav> m_output;
++    // The output runs (and holds its device) only while playing, and a moment after a
++    // pause so what is queued is heard: setPlaying() starts it, stopIdleOutput() stops it.
++    Lock m_outputControlLock;
++    uint64_t m_idleGeneration WTF_GUARDED_BY_LOCK(m_outputControlLock) { 0 };
++    bool m_outputShutDown WTF_GUARDED_BY_LOCK(m_outputControlLock) { false };
+ #endif
+     bool m_useFallbackOutput { false };
+     RefPtr<Thread> m_fallbackThread;
+diff --git a/Source/WebCore/platform/mediastream/MediaStreamTrackPrivate.cpp b/Source/WebCore/platform/mediastream/MediaStreamTrackPrivate.cpp
+index 1b7407b97..181b964ad 100644
+--- a/Source/WebCore/platform/mediastream/MediaStreamTrackPrivate.cpp
++++ b/Source/WebCore/platform/mediastream/MediaStreamTrackPrivate.cpp
+@@ -44,6 +44,8 @@
+ 
+ #if PLATFORM(COCOA)
+ #include "MediaStreamTrackAudioSourceProviderCocoa.h"
++#elif ENABLE(WEB_AUDIO) && ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
++#include "MediaStreamTrackAudioSourceProviderLibav.h"
+ #elif ENABLE(WEB_AUDIO) && ENABLE(MEDIA_STREAM) && USE(GSTREAMER)
+ #include "AudioSourceProviderGStreamer.h"
+ #else
+@@ -548,6 +550,9 @@ RefPtr<WebAudioSourceProvider> MediaStreamTrackPrivate::createAudioSourceProvide
+ 
+ #if PLATFORM(COCOA)
+     return MediaStreamTrackAudioSourceProviderCocoa::create(*this);
++#elif USE(LIBAV_CAPTURE)
++    // libav sources (capture, WebRTC, Web Audio destinations) emit LibavAudioData.
++    return MediaStreamTrackAudioSourceProviderLibav::create(*this);
+ #elif USE(GSTREAMER)
+     return AudioSourceProviderGStreamer::create(*this);
+ #else
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.cpp b/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.cpp
+index 62f41afc6..1929be3ff 100644
+--- a/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.cpp
++++ b/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.cpp
+@@ -31,9 +31,12 @@
+ #include "LibavAudioData.h"
+ #include "LibavCaptureDeviceManager.h"
+ #include <string.h>
++#include <algorithm>
++#include <wtf/HashMap.h>
+ #include <wtf/MainThread.h>
+ #include <wtf/MediaTime.h>
+ #include <wtf/NeverDestroyed.h>
++#include <wtf/ThreadSafeRefCounted.h>
+ #include <wtf/text/MakeString.h>
+ 
+ extern "C" {
+@@ -46,6 +49,119 @@ WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
+ 
+ namespace WebCore {
+ 
++// One plugin stream on a microphone at one rate, shared by every source capturing from
++// it: WebKit makes a new source for each getUserMedia call, and pages ask again (on
++// every unmute, say) while earlier tracks still run; each would otherwise open the
++// device again. Main thread, apart from the plugin's callbacks.
++class LibavSharedMicrophone : public ThreadSafeRefCounted<LibavSharedMicrophone, WTF::DestructionThread::Main> {
++public:
++    static RefPtr<LibavSharedMicrophone> acquire(const LibavMediaPlugins::Device&, uint32_t rate);
++    ~LibavSharedMicrophone();
++
++    void addClient(LibavAudioCaptureSource&);
++    void removeClient(LibavAudioCaptureSource&);
++
++private:
++    explicit LibavSharedMicrophone(String&& key)
++        : m_key(WTF::move(key))
++    {
++    }
++
++    static HashMap<String, LibavSharedMicrophone*>& shared();
++    static void audioCapturedCallback(void*, const wkmedia_audio_buffer*);
++    static void stateChangedCallback(void*, uint32_t, int);
++
++    const String m_key;
++    std::unique_ptr<LibavMediaPlugins::Stream> m_stream;
++    Lock m_clientsLock;
++    Vector<LibavAudioCaptureSource*> m_clients WTF_GUARDED_BY_LOCK(m_clientsLock);
++};
++
++HashMap<String, LibavSharedMicrophone*>& LibavSharedMicrophone::shared()
++{
++    static NeverDestroyed<HashMap<String, LibavSharedMicrophone*>> map;
++    return map.get();
++}
++
++RefPtr<LibavSharedMicrophone> LibavSharedMicrophone::acquire(const LibavMediaPlugins::Device& device, uint32_t rate)
++{
++    ASSERT(isMainThread());
++    auto key = makeString(device.persistentId, '@', rate);
++    if (auto* existing = shared().get(key))
++        return existing;
++
++    RefPtr microphone = adoptRef(*new LibavSharedMicrophone(String { key }));
++
++    wkmedia_open_params params { };
++    params.struct_size = sizeof(params);
++    auto id = makeUTF8CString(device.pluginDeviceId);
++    params.device_id = id.legacyCStringPointer();
++    // Float, at the rate the page wants, in the device's channels.
++    params.audio = { WKMEDIA_SAMPLE_F32, rate, 0 };
++
++    wkmedia_stream_callbacks callbacks { };
++    callbacks.struct_size = sizeof(callbacks);
++    callbacks.context = microphone.get();
++    callbacks.audio_captured = audioCapturedCallback;
++    callbacks.state_changed = stateChangedCallback;
++
++    auto stream = LibavMediaPlugins::singleton().open(device, params, callbacks);
++    if (!stream) {
++        WTFLogAlways("wkmedia: can't open %s: %s", makeUTF8CString(device.persistentId).legacyCStringPointer(), strerror(-stream.error()));
++        return nullptr;
++    }
++    microphone->m_stream = WTF::move(*stream);
++    if (int error = microphone->m_stream->start()) {
++        WTFLogAlways("wkmedia: can't start %s: %s", makeUTF8CString(device.persistentId).legacyCStringPointer(), strerror(-error));
++        return nullptr;
++    }
++    shared().add(key, microphone.get());
++    return microphone;
++}
++
++LibavSharedMicrophone::~LibavSharedMicrophone()
++{
++    ASSERT(isMainThread());
++    auto it = shared().find(m_key);
++    if (it != shared().end() && it->value == this)
++        shared().remove(it);
++    // Stops the plugin's thread and closes the device; no callbacks after it.
++    m_stream = nullptr;
++}
++
++void LibavSharedMicrophone::addClient(LibavAudioCaptureSource& source)
++{
++    Locker locker { m_clientsLock };
++    if (!m_clients.contains(&source))
++        m_clients.append(&source);
++}
++
++void LibavSharedMicrophone::removeClient(LibavAudioCaptureSource& source)
++{
++    // Once this returns the plugin's thread no longer calls the source.
++    Locker locker { m_clientsLock };
++    m_clients.removeFirst(&source);
++}
++
++void LibavSharedMicrophone::audioCapturedCallback(void* context, const wkmedia_audio_buffer* buffer)
++{
++    if (!buffer || buffer->struct_size < offsetof(wkmedia_audio_buffer, timestamp_ns) + sizeof(buffer->timestamp_ns))
++        return;
++    auto& microphone = *static_cast<LibavSharedMicrophone*>(context);
++    Locker locker { microphone.m_clientsLock };
++    for (auto* source : microphone.m_clients)
++        source->audioCaptured(*buffer);
++}
++
++void LibavSharedMicrophone::stateChangedCallback(void* context, uint32_t state, int error)
++{
++    auto& microphone = *static_cast<LibavSharedMicrophone*>(context);
++    Locker locker { microphone.m_clientsLock };
++    for (auto* source : microphone.m_clients)
++        LibavAudioCaptureSource::stateChangedCallback(source, state, error);
++}
++
++
+ class LibavAudioCaptureSourceFactory final : public AudioCaptureFactory {
+ public:
+     CaptureSourceOrError createAudioCaptureSource(const CaptureDevice& device, MediaDeviceHashSalts&& hashSalts, const MediaConstraints* constraints, std::optional<PageIdentifier> pageIdentifier) final
+@@ -96,39 +212,19 @@ LibavAudioCaptureSource::~LibavAudioCaptureSource()
+ bool LibavAudioCaptureSource::openStream()
+ {
+     closeStream();
+-
+-    wkmedia_open_params params { };
+-    params.struct_size = sizeof(params);
+-    auto id = makeUTF8CString(m_device.pluginDeviceId);
+-    params.device_id = id.legacyCStringPointer();
+-    // Float, at the rate the page wants, in the device's channels.
+-    params.audio = { WKMEDIA_SAMPLE_F32, static_cast<uint32_t>(std::max(0, sampleRate())), 0 };
+-
+-    wkmedia_stream_callbacks callbacks { };
+-    callbacks.struct_size = sizeof(callbacks);
+-    callbacks.context = this;
+-    callbacks.audio_captured = audioCapturedCallback;
+-    callbacks.state_changed = stateChangedCallback;
+-
+     m_framesCaptured = 0;
+     m_streamRate = 0;
+-    auto stream = LibavMediaPlugins::singleton().open(m_device, params, callbacks);
+-    if (!stream) {
+-        WTFLogAlways("wkmedia: can't open %s: %s", makeUTF8CString(m_device.persistentId).legacyCStringPointer(), strerror(-stream.error()));
+-        return false;
+-    }
+-    m_stream = WTF::move(*stream);
+-    if (int error = m_stream->start()) {
+-        WTFLogAlways("wkmedia: can't start %s: %s", makeUTF8CString(m_device.persistentId).legacyCStringPointer(), strerror(-error));
+-        closeStream();
++    m_shared = LibavSharedMicrophone::acquire(m_device, static_cast<uint32_t>(std::max(0, sampleRate())));
++    if (!m_shared)
+         return false;
+-    }
++    m_shared->addClient(*this);
+     return true;
+ }
+ 
+ void LibavAudioCaptureSource::closeStream()
+ {
+-    m_stream = nullptr;
++    if (RefPtr shared = std::exchange(m_shared, nullptr))
++        shared->removeClient(*this);
+ }
+ 
+ void LibavAudioCaptureSource::startProducingData()
+@@ -146,16 +242,10 @@ void LibavAudioCaptureSource::stopProducingData()
+ void LibavAudioCaptureSource::settingsDidChange(OptionSet<RealtimeMediaSourceSettings::Flag> settings)
+ {
+     m_currentSettings = std::nullopt;
+-    if (settings.contains(RealtimeMediaSourceSettings::Flag::SampleRate) && m_stream && !openStream())
++    if (settings.contains(RealtimeMediaSourceSettings::Flag::SampleRate) && m_shared && !openStream())
+         captureFailed();
+ }
+ 
+-void LibavAudioCaptureSource::audioCapturedCallback(void* context, const wkmedia_audio_buffer* buffer)
+-{
+-    if (buffer && buffer->struct_size >= offsetof(wkmedia_audio_buffer, timestamp_ns) + sizeof(buffer->timestamp_ns))
+-        static_cast<LibavAudioCaptureSource*>(context)->audioCaptured(*buffer);
+-}
+-
+ static AVSampleFormat avSampleFormat(uint32_t format)
+ {
+     switch (format) {
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.h b/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.h
+index 7f094477e..e099142e8 100644
+--- a/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.h
++++ b/Source/WebCore/platform/mediastream/libav/LibavAudioCaptureSource.h
+@@ -37,6 +37,8 @@
+ 
+ namespace WebCore {
+ 
++class LibavSharedMicrophone;
++
+ // A microphone from a media plugin. Blocks arrive on the plugin's thread and
+ // go to the source's observers as LibavAudioData, stamped by the samples
+ // counted so far.
+@@ -64,12 +66,14 @@ private:
+     bool openStream();
+     void closeStream();
+ 
+-    static void audioCapturedCallback(void*, const wkmedia_audio_buffer*);
+     static void stateChangedCallback(void*, uint32_t, int);
+     void audioCaptured(const wkmedia_audio_buffer&);
++    friend class LibavSharedMicrophone;
+ 
+     LibavMediaPlugins::Device m_device;
+-    std::unique_ptr<LibavMediaPlugins::Stream> m_stream;
++    // The plugin stream, shared with every other source on this microphone at this rate
++    // (getUserMedia called again, or by another page in this process): one device open.
++    RefPtr<LibavSharedMicrophone> m_shared;
+     uint64_t m_framesCaptured { 0 }; // the plugin's thread's
+     uint32_t m_streamRate { 0 };
+     LibavDeliveryCounter m_deliveryCounter; // the plugin's thread's
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavMediaPlugins.cpp b/Source/WebCore/platform/mediastream/libav/LibavMediaPlugins.cpp
+index b93ac6edb..0a14beb12 100644
+--- a/Source/WebCore/platform/mediastream/libav/LibavMediaPlugins.cpp
++++ b/Source/WebCore/platform/mediastream/libav/LibavMediaPlugins.cpp
+@@ -28,6 +28,7 @@
+ 
+ #if ENABLE(MEDIA_STREAM) && USE(LIBAV_CAPTURE)
+ 
++#include "LibavCaptureDebug.h"
+ #include "LibavMockMediaPlugin.h"
+ #include "Logging.h"
+ #include <dirent.h>
+@@ -372,6 +373,19 @@ std::optional<LibavMediaPlugins::Device> LibavMediaPlugins::pick(const Device& d
+     return picked;
+ }
+ 
++// Plugin streams open, started and closed, for WEBKIT_LIBAV_DEBUG=1: a stream that is never
++// closed holds its device (a microphone, a camera, a speaker).
++static std::atomic<int> liveStreams;
++static std::atomic<int> runningStreams;
++static std::atomic<uint64_t> streamsOpened;
++static std::atomic<uint64_t> streamsClosed;
++
++static void logStreamCounts(const char* what, const char* plugin)
++{
++    if (libavCaptureDebugEnabled())
++        fprintf(stderr, "wkmedia: %s %s stream: open now %d, running %d, opened %llu, closed %llu\n", what, plugin, liveStreams.load(), runningStreams.load(), static_cast<unsigned long long>(streamsOpened.load()), static_cast<unsigned long long>(streamsClosed.load()));
++}
++
+ std::expected<std::unique_ptr<LibavMediaPlugins::Stream>, int> LibavMediaPlugins::open(const Device& device, const wkmedia_open_params& params, const wkmedia_stream_callbacks& callbacks)
+ {
+     auto* plugin = device.plugin;
+@@ -386,6 +400,9 @@ std::expected<std::unique_ptr<LibavMediaPlugins::Stream>, int> LibavMediaPlugins
+     }
+     if (result || !stream)
+         return makeUnexpected(result ? result : -EIO);
++    ++liveStreams;
++    ++streamsOpened;
++    logStreamCounts("opened", plugin->table->name);
+     return std::unique_ptr<Stream>(new Stream(*plugin, stream));
+ }
+ 
+@@ -399,18 +416,35 @@ LibavMediaPlugins::Stream::~Stream()
+ {
+     Locker locker { m_plugin.lock };
+     m_plugin.table->close(m_stream);
++    if (m_running)
++        --runningStreams;
++    --liveStreams;
++    ++streamsClosed;
++    logStreamCounts("closed", m_plugin.table->name);
+ }
+ 
+ int LibavMediaPlugins::Stream::start()
+ {
+     Locker locker { m_plugin.lock };
+-    return m_plugin.table->start(m_stream);
++    int result = m_plugin.table->start(m_stream);
++    if (!result && !m_running) {
++        m_running = true;
++        ++runningStreams;
++        logStreamCounts("started", m_plugin.table->name);
++    }
++    return result;
+ }
+ 
+ int LibavMediaPlugins::Stream::stop()
+ {
+     Locker locker { m_plugin.lock };
+-    return m_plugin.table->stop(m_stream);
++    int result = m_plugin.table->stop(m_stream);
++    if (m_running) {
++        m_running = false;
++        --runningStreams;
++        logStreamCounts("stopped", m_plugin.table->name);
++    }
++    return result;
+ }
+ 
+ std::optional<wkmedia_audio_mode> LibavMediaPlugins::Stream::audioMode()
+diff --git a/Source/WebCore/platform/mediastream/libav/LibavMediaPlugins.h b/Source/WebCore/platform/mediastream/libav/LibavMediaPlugins.h
+index 226b9b434..1336425a1 100644
+--- a/Source/WebCore/platform/mediastream/libav/LibavMediaPlugins.h
++++ b/Source/WebCore/platform/mediastream/libav/LibavMediaPlugins.h
+@@ -98,6 +98,7 @@ public:
+         Stream(Plugin&, wkmedia_stream*);
+         Plugin& m_plugin;
+         wkmedia_stream* m_stream;
++        bool m_running { false }; // under the plugin's lock
+     };
+ 
+     // Opens a stream; on failure the negative errno the plugin returned.
+diff --git a/Source/WebCore/platform/mediastream/libav/MediaStreamTrackAudioSourceProviderLibav.cpp b/Source/WebCore/platform/mediastream/libav/MediaStreamTrackAudioSourceProviderLibav.cpp
+new file mode 100644
+index 000000000..0beb5da61
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/MediaStreamTrackAudioSourceProviderLibav.cpp
+@@ -0,0 +1,181 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "MediaStreamTrackAudioSourceProviderLibav.h"
++
++#if ENABLE(WEB_AUDIO) && ENABLE(MEDIA_STREAM) && USE(LIBAV)
++
++#include "AudioBus.h"
++#include "AudioSourceProviderClient.h"
++#include "AudioSourceProviderLibav.h"
++#include "LibavAudioData.h"
++#include <wtf/MainThread.h>
++#include <wtf/TZoneMallocInlines.h>
++
++extern "C" {
++#include <libavutil/channel_layout.h>
++#include <libavutil/samplefmt.h>
++#include <libswresample/swresample.h>
++}
++
++namespace WebCore {
++
++WTF_MAKE_TZONE_ALLOCATED_IMPL(MediaStreamTrackAudioSourceProviderLibav);
++
++Ref<MediaStreamTrackAudioSourceProviderLibav> MediaStreamTrackAudioSourceProviderLibav::create(MediaStreamTrackPrivate& track)
++{
++    return adoptRef(*new MediaStreamTrackAudioSourceProviderLibav(track));
++}
++
++MediaStreamTrackAudioSourceProviderLibav::MediaStreamTrackAudioSourceProviderLibav(MediaStreamTrackPrivate& track)
++    : m_track(track)
++    , m_source(track.source())
++    , m_ring(AudioSourceProviderLibav::create())
++    , m_enabled(track.enabled())
++    , m_ended(track.ended())
++{
++}
++
++MediaStreamTrackAudioSourceProviderLibav::~MediaStreamTrackAudioSourceProviderLibav()
++{
++    disconnect();
++    // No more samples once the observer is gone: the source calls observers under a lock.
++    swr_free(&m_converter);
++}
++
++void MediaStreamTrackAudioSourceProviderLibav::disconnect()
++{
++    if (!m_connected)
++        return;
++    m_connected = false;
++    if (RefPtr track = m_track.get())
++        track->removeObserver(*this);
++    m_source->removeAudioSampleObserver(*this);
++}
++
++void MediaStreamTrackAudioSourceProviderLibav::setClient(WeakPtr<AudioSourceProviderClient>&& client)
++{
++    ASSERT(isMainThread());
++    if (m_client == client)
++        return;
++    m_client = client;
++    // The ring tells the client the format whenever it is known or changes.
++    m_ring->setClient(WTF::move(client));
++
++    if (!m_client) {
++        disconnect();
++        return;
++    }
++    if (m_connected)
++        return;
++    m_connected = true;
++    if (RefPtr track = m_track.get()) {
++        m_enabled = track->enabled();
++        m_ended = track->ended();
++        track->addObserver(*this);
++    }
++    m_source->addAudioSampleObserver(*this);
++}
++
++void MediaStreamTrackAudioSourceProviderLibav::trackEnabledChanged(MediaStreamTrackPrivate& track)
++{
++    m_enabled = track.enabled();
++    if (!m_enabled)
++        m_ring->flush();
++}
++
++void MediaStreamTrackAudioSourceProviderLibav::trackEnded(MediaStreamTrackPrivate&)
++{
++    // An ended track gives silence.
++    m_ended = true;
++    m_ring->flush();
++}
++
++void MediaStreamTrackAudioSourceProviderLibav::provideInput(AudioBus& bus, size_t framesToProcess)
++{
++    if (m_ended || !m_enabled) {
++        bus.zero();
++        return;
++    }
++    m_ring->provideInput(bus, framesToProcess);
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
++
++// On the source's thread.
++void MediaStreamTrackAudioSourceProviderLibav::audioSamplesAvailable(const WTF::MediaTime&, const PlatformAudioData& data, const AudioStreamDescription&, size_t)
++{
++    if (m_ended || !m_enabled)
++        return;
++    auto* libavData = dynamicDowncast<LibavAudioData>(data);
++    if (!libavData || !libavData->frame())
++        return;
++    const AVFrame& frame = *libavData->frame();
++    int channels = frame.ch_layout.nb_channels;
++    if (frame.nb_samples <= 0 || channels <= 0 || frame.sample_rate <= 0 || !frame.extended_data)
++        return;
++
++    DisableMallocRestrictionsForCurrentThreadScope disableMallocRestrictions;
++
++    // The ring keeps the source's rate and channels; it only resets when they change.
++    m_ring->setFormat(static_cast<unsigned>(channels), static_cast<float>(frame.sample_rate));
++
++    if (frame.format == AV_SAMPLE_FMT_FLT) {
++        m_ring->push({ reinterpret_cast<const float*>(frame.extended_data[0]), static_cast<size_t>(frame.nb_samples) * channels });
++        return;
++    }
++
++    if (!m_converter || m_converterFormat != frame.format || m_converterRate != frame.sample_rate || m_converterChannels != channels) {
++        swr_free(&m_converter);
++        AVChannelLayout layout;
++        av_channel_layout_default(&layout, channels);
++        int result = swr_alloc_set_opts2(&m_converter, &layout, AV_SAMPLE_FMT_FLT, frame.sample_rate,
++            &layout, static_cast<AVSampleFormat>(frame.format), frame.sample_rate, 0, nullptr);
++        av_channel_layout_uninit(&layout);
++        if (result < 0 || swr_init(m_converter) < 0) {
++            swr_free(&m_converter);
++            return;
++        }
++        m_converterFormat = frame.format;
++        m_converterRate = frame.sample_rate;
++        m_converterChannels = channels;
++    }
++
++    int capacity = swr_get_out_samples(m_converter, frame.nb_samples);
++    if (capacity <= 0)
++        return;
++    m_converted.resize(static_cast<size_t>(capacity) * channels);
++    uint8_t* output[1] = { reinterpret_cast<uint8_t*>(m_converted.mutableSpan().data()) };
++    int converted = swr_convert(m_converter, output, capacity, const_cast<const uint8_t**>(frame.extended_data), frame.nb_samples);
++    if (converted > 0)
++        m_ring->push(m_converted.span().first(static_cast<size_t>(converted) * channels));
++}
++
++WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
++
++} // namespace WebCore
++
++#endif // ENABLE(WEB_AUDIO) && ENABLE(MEDIA_STREAM) && USE(LIBAV)
+diff --git a/Source/WebCore/platform/mediastream/libav/MediaStreamTrackAudioSourceProviderLibav.h b/Source/WebCore/platform/mediastream/libav/MediaStreamTrackAudioSourceProviderLibav.h
+new file mode 100644
+index 000000000..ac6ba2729
+--- /dev/null
++++ b/Source/WebCore/platform/mediastream/libav/MediaStreamTrackAudioSourceProviderLibav.h
+@@ -0,0 +1,108 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
++ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
++ * ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
++ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
++ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
++ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
++ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
++ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
++ * SUCH DAMAGE.
++ */
++
++#pragma once
++
++#if ENABLE(WEB_AUDIO) && ENABLE(MEDIA_STREAM) && USE(LIBAV)
++
++#include "MediaStreamTrackPrivate.h"
++#include "RealtimeMediaSource.h"
++#include "WebAudioSourceProvider.h"
++#include <atomic>
++#include <wtf/CheckedRef.h>
++#include <wtf/TZoneMalloc.h>
++#include <wtf/Vector.h>
++
++struct SwrContext;
++
++namespace WebCore {
++
++class AudioSourceProviderLibav;
++
++// A MediaStreamTrack's audio for MediaStreamAudioSourceNode (createMediaStreamSource) on the
++// libav engine. It observes the track's source while a node is connected, takes the
++// LibavAudioData every libav source emits (plugin and mock microphones, WebRTC's incoming
++// audio, MediaStreamAudioDestinationNode tracks), converts it to interleaved float at the
++// source's rate and channels (libswresample when the format differs), and keeps it in an
++// AudioSourceProviderLibav ring that Web Audio pulls from. The node resamples to the
++// context's rate when the source's differs.
++class MediaStreamTrackAudioSourceProviderLibav final
++    : public WebAudioSourceProvider
++    , MediaStreamTrackPrivateObserver
++    , RealtimeMediaSource::AudioSampleObserver
++    , public CanMakeCheckedPtr<MediaStreamTrackAudioSourceProviderLibav> {
++    WTF_MAKE_TZONE_ALLOCATED(MediaStreamTrackAudioSourceProviderLibav);
++    WTF_OVERRIDE_DELETE_FOR_CHECKED_PTR(MediaStreamTrackAudioSourceProviderLibav);
++public:
++    static Ref<MediaStreamTrackAudioSourceProviderLibav> create(MediaStreamTrackPrivate&);
++    ~MediaStreamTrackAudioSourceProviderLibav();
++
++    void ref() const final { WebAudioSourceProvider::ref(); }
++    void deref() const final { WebAudioSourceProvider::deref(); }
++
++private:
++    explicit MediaStreamTrackAudioSourceProviderLibav(MediaStreamTrackPrivate&);
++
++    // CheckedPtr interface
++    uint32_t checkedPtrCount() const final { return CanMakeCheckedPtr::checkedPtrCount(); }
++    uint32_t checkedPtrCountWithoutThreadCheck() const final { return CanMakeCheckedPtr::checkedPtrCountWithoutThreadCheck(); }
++    void incrementCheckedPtrCount() const final { CanMakeCheckedPtr::incrementCheckedPtrCount(); }
++    void decrementCheckedPtrCount() const final { CanMakeCheckedPtr::decrementCheckedPtrCount(); }
++    void setDidBeginCheckedPtrDeletion() final { CanMakeCheckedPtr::setDidBeginCheckedPtrDeletion(); }
++
++    // AudioSourceProvider, main thread and Web Audio's render thread.
++    void provideInput(AudioBus&, size_t) final;
++    void setClient(WeakPtr<AudioSourceProviderClient>&&) final;
++
++    // MediaStreamTrackPrivateObserver
++    void trackEnded(MediaStreamTrackPrivate&) final;
++    void trackMutedChanged(MediaStreamTrackPrivate&) final { }
++    void trackSettingsChanged(MediaStreamTrackPrivate&) final { }
++    void trackEnabledChanged(MediaStreamTrackPrivate&) final;
++
++    // RealtimeMediaSource::AudioSampleObserver, on the source's thread.
++    void audioSamplesAvailable(const WTF::MediaTime&, const PlatformAudioData&, const AudioStreamDescription&, size_t) final;
++
++    void disconnect();
++
++    WeakPtr<MediaStreamTrackPrivate> m_track;
++    const Ref<RealtimeMediaSource> m_source;
++    const Ref<AudioSourceProviderLibav> m_ring;
++    WeakPtr<AudioSourceProviderClient> m_client; // main thread
++    bool m_connected { false }; // main thread
++    std::atomic<bool> m_enabled { true };
++    std::atomic<bool> m_ended { false };
++
++    // The source's thread's.
++    SwrContext* m_converter { nullptr };
++    int m_converterFormat { -1 };
++    int m_converterRate { 0 };
++    int m_converterChannels { 0 };
++    Vector<float> m_converted;
++};
++
++} // namespace WebCore
++
++#endif // ENABLE(WEB_AUDIO) && ENABLE(MEDIA_STREAM) && USE(LIBAV)

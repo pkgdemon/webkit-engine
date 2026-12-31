@@ -230,7 +230,7 @@ if [ -n "$missing" ]; then
 fi
 say "$(printf '%s\n' $(r SONAMES) | grep -c .) system libraries: ok"
 
-# Packages loaded at run time (TLS, GStreamer plugins), where we can tell.
+# Packages loaded at run time (TLS), where we can tell.
 loaded=$(r LOADED_PACKAGES)
 if [ -n "$loaded" ] && command -v dpkg-query >/dev/null 2>&1; then
 	miss=
