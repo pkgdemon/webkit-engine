@@ -1,0 +1,14 @@
+<!doctype html><title>cookies</title><script>
+(async () => {
+  if (!sessionStorage.step) {
+    await fetch('/setcookie');
+    document.cookie = 'js=1; path=/';
+    sessionStorage.step = '1';
+    location.reload();
+    return;
+  }
+  const srv = await (await fetch('/echocookie')).text();
+  const ok = srv.includes('srv=1') && srv.includes('hsrv=1') && srv.includes('js=1') && !document.cookie.includes('hsrv');
+  document.title = (ok ? 'DONE cookies after reload: ' : 'FAIL cookies: ') + srv + ' | document.cookie: ' + document.cookie;
+})().catch(e => document.title = 'FAIL ' + e);
+</script>

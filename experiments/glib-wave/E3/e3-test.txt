@@ -1,0 +1,11 @@
+fd watch: ok
+timer: asked 30 ms, fired after 30.03 ms
+timer re-arm/disarm/past: ok
+cross-thread: 100000 tasks from 4 threads in 56.0 ms
+wake-up latency idle->run (200 samples): median 56.4 us, p90 60.1 us, p99 37847.0 us, max 80472.6 us
+baseline condition-variable wake (200 samples): median 11.7 us, p90 12.7 us, p99 31280.5 us, max 39150.1 us
+pollable: one spurious readiness after a drained fd (expected on kqueue)
+pollable (nesting contract): ok
+seqpacket on a queue thread -> main loop: 1000 messages ok
+ALL OK
+ 2:41AM  up 49 mins, 0 users, load averages: 22.15, 22.29, 21.67

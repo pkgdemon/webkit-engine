@@ -1,0 +1,26 @@
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/ArgumentCodersGLib.cpp:27:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/ArgumentCodersGLib.h:29:
+[1m/build/e5/poison/gio/gio.h:1:2: [0m[0;1;31merror: [0m[1m"GLIB-POISON: <gio/gio.h> included"[0m
+    1 | #error [0;32m"GLIB-POISON: <gio/gio.h> included"[0m
+      | [0;1;32m ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/ArgumentCodersGLib.cpp:27:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/ArgumentCodersGLib.h:33:33: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GTlsCertificateFlags'[0m
+   33 | [0;34mtemplate[0m<> [0;34mstruct[0m ArgumentCoder<GTlsCertificateFlags> {[0m
+      | [0;1;32m                                ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/ArgumentCodersGLib.cpp:29:
+[1m/build/e5/poison/gio/gio.h:1:2: [0m[0;1;31merror: [0m[1m"GLIB-POISON: <gio/gio.h> included"[0m
+    1 | #error [0;32m"GLIB-POISON: <gio/gio.h> included"[0m
+      | [0;1;32m ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/ArgumentCodersGLib.cpp:33:20: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GTlsCertificateFlags'[0m
+   33 | [0;34mvoid[0m ArgumentCoder<GTlsCertificateFlags>::encode(Encoder& encoder, GTlsCertificateFlags flags)[0m
+      | [0;1;32m                   ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/ArgumentCodersGLib.cpp:33:68: [0m[0;1;31merror: [0m[1munknown type name 'GTlsCertificateFlags'[0m
+   33 | [0;34mvoid[0m ArgumentCoder<GTlsCertificateFlags>::encode(Encoder& encoder, GTlsCertificateFlags flags)[0m
+      | [0;1;32m                                                                   ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/ArgumentCodersGLib.cpp:38:15: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GTlsCertificateFlags'[0m
+   38 | std::optional<GTlsCertificateFlags> ArgumentCoder<GTlsCertificateFlags>::decode(Decoder& decoder)[0m
+      | [0;1;32m              ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/ArgumentCodersGLib.cpp:38:51: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GTlsCertificateFlags'[0m
+   38 | std::optional<GTlsCertificateFlags> ArgumentCoder<GTlsCertificateFlags>::decode(Decoder& decoder)[0m
+      | [0;1;32m                                                  ^
+[0m7 errors generated.

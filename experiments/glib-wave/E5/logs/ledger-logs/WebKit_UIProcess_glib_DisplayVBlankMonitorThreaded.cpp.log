@@ -1,0 +1,7 @@
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/DisplayVBlankMonitorThreaded.cpp:40:26: [0m[0;1;31merror: [0m[1mno member named 'setPriority' in 'WTF::RunLoop::Timer'[0m
+   40 |     m_destroyThreadTimer.setPriority(RunLoopSourcePriority::ReleaseUnusedResourcesTimer);[0m
+      | [0;1;32m    ~~~~~~~~~~~~~~~~~~~~ ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/DisplayVBlankMonitorThreaded.cpp:40:38: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'RunLoopSourcePriority'[0m
+   40 |     m_destroyThreadTimer.setPriority(RunLoopSourcePriority::ReleaseUnusedResourcesTimer);[0m
+      | [0;1;32m                                     ^
+[0m2 errors generated.

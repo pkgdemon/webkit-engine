@@ -1,0 +1,70 @@
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:27:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.h:50:13: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GSource'[0m
+   50 |     GRefPtr<GSource> m_source;[0m
+      | [0;1;32m            ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:30:
+[1m/build/e5/poison/glib-unix.h:1:2: [0m[0;1;31merror: [0m[1m"GLIB-POISON: <glib-unix.h> included"[0m
+    1 | #error [0;32m"GLIB-POISON: <glib-unix.h> included"[0m
+      | [0;1;32m ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:50:12: [0m[0;1;31merror: [0m[1munknown type name 'GSourceFuncs'[0m
+   50 |     [0;34mstatic[0m GSourceFuncs sourceFuncs;[0m
+      | [0;1;32m           ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:52:5: [0m[0;1;31merror: [0m[1munknown type name 'GSource'[0m
+   52 |     GSource base;[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:53:5: [0m[0;1;31merror: [0m[1munknown type name 'gpointer'[0m
+   53 |     gpointer tag;[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:56:1: [0m[0;1;31merror: [0m[1munknown type name 'GSourceFuncs'[0m
+   56 | GSourceFuncs FenceSource::sourceFuncs = {[0m
+      | [0;1;32m^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:60:8: [0m[0;1;31merror: [0m[1munknown type name 'GSource'[0m
+   60 |     [](GSource* base, GSourceFunc callback, gpointer userData) -> gboolean[0m
+      | [0;1;32m       ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:60:23: [0m[0;1;31merror: [0m[1munknown type name 'GSourceFunc'[0m
+   60 |     [](GSource* base, GSourceFunc callback, gpointer userData) -> gboolean[0m
+      | [0;1;32m                      ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:60:45: [0m[0;1;31merror: [0m[1munknown type name 'gpointer'[0m
+   60 |     [](GSource* base, GSourceFunc callback, gpointer userData) -> gboolean[0m
+      | [0;1;32m                                            ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:60:67: [0m[0;1;31merror: [0m[1munknown type name 'gboolean'[0m
+   60 |     [](GSource* base, GSourceFunc callback, gpointer userData) -> gboolean[0m
+      | [0;1;32m                                                                  ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:67:16: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'G_SOURCE_CONTINUE'[0m
+   67 |         [0;34mreturn[0m G_SOURCE_CONTINUE;[0m
+      | [0;1;32m               ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:84:46: [0m[0;1;31merror: [0m[1munknown type name 'gpointer'[0m
+   84 |     g_source_set_callback(m_source.get(), [](gpointer userData) -> gboolean {[0m
+      | [0;1;32m                                             ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:84:68: [0m[0;1;31merror: [0m[1munknown type name 'gboolean'[0m
+   84 |     g_source_set_callback(m_source.get(), [](gpointer userData) -> gboolean {[0m
+      | [0;1;32m                                                                   ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:88:16: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'G_SOURCE_CONTINUE'[0m
+   88 |         [0;34mreturn[0m G_SOURCE_CONTINUE;[0m
+      | [0;1;32m               ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:90:37: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_main_context_get_thread_default'[0m
+   90 |     g_source_attach(m_source.get(), g_main_context_get_thread_default());[0m
+      | [0;1;32m                                    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:95:5: [0m[0;1;31merror: [0m[1munknown type name 'GPollFD'[0m
+   95 |     GPollFD pollFD = { fd, G_IO_IN, [0;32m0[0m };[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:95:28: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'G_IO_IN'[0m
+   95 |     GPollFD pollFD = { fd, G_IO_IN, [0;32m0[0m };[0m
+      | [0;1;32m                           ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:97:16: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'FALSE'[0m
+   97 |         [0;34mreturn[0m FALSE;[0m
+      | [0;1;32m               ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:99:30: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'G_IO_IN'[0m
+   99 |     [0;34mreturn[0m pollFD.revents & (G_IO_IN | G_IO_NVAL);[0m
+      | [0;1;32m                             ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:99:40: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'G_IO_NVAL'[0m
+   99 |     [0;34mreturn[0m pollFD.revents & (G_IO_IN | G_IO_NVAL);[0m
+      | [0;1;32m                                       ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:117:67: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'G_IO_IN'[0m
+  117 |     source.tag = g_source_add_unix_fd(&source.base, m_fd.value(), G_IO_IN);[0m
+      | [0;1;32m                                                                  ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.cpp:27:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.h:50:22: [0m[0;1;35mwarning: [0m[1mprivate field 'm_source' is not used [-Wunused-private-field][0m
+   50 |     GRefPtr<GSource> m_source;[0m
+      | [0;1;32m                     ^
+[0m1 warning and 21 errors generated.

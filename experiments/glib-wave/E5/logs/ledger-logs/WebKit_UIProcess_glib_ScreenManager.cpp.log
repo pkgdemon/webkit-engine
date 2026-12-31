@@ -1,0 +1,89 @@
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.cpp:27:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:59:31: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'; did you mean 'RefPtr'?[0m
+   59 |     [0;34mstatic[0m Ref<Screen> create(GRefPtr<PlatformScreen>&& screen)[0m
+      | [0;1;32m                              ^~~~~~~
+[0m      | [0;32m                              RefPtr
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:439:12: [0m[0;1;36mnote: [0m'RefPtr' declared here[0m
+  439 | [0;34musing[0m WTF::RefPtr;[0m
+      | [0;1;32m           ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.cpp:27:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:80:44: [0m[0;1;31merror: [0m[1mexpected ')'[0m
+   80 |     [0;34mexplicit[0m Screen(GRefPtr<PlatformScreen>&&);[0m
+      | [0;1;32m                                           ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:80:20: [0m[0;1;36mnote: [0mto match this '('[0m
+   80 |     [0;34mexplicit[0m Screen(GRefPtr<PlatformScreen>&&);[0m
+      | [0;1;32m                   ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:80:21: [0m[0;1;31merror: [0m[1mmember 'GRefPtr' cannot have template arguments[0m
+   80 |     [0;34mexplicit[0m Screen(GRefPtr<PlatformScreen>&&);[0m
+      | [0;1;32m                    ^      ~~~~~~~~~~~~~~~~
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:80:5: [0m[0;1;31merror: [0m[1m'explicit' can only appear on non-static member functions[0m
+   80 |     [0;34mexplicit[0m Screen(GRefPtr<PlatformScreen>&&);[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:80:21: [0m[0;1;31merror: [0m[1mfield has incomplete type 'Screen'[0m
+   80 |     [0;34mexplicit[0m Screen(GRefPtr<PlatformScreen>&&);[0m
+      | [0;1;32m                    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:56:7: [0m[0;1;36mnote: [0mdefinition of 'WebKit::Screen' is not complete until the closing '}'[0m
+   56 | [0;34mclass[0m Screen final : [0;34mpublic[0m RefCounted<Screen> {[0m
+      | [0;1;32m      ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:82:5: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'; did you mean 'RefPtr'?[0m
+   82 |     GRefPtr<PlatformScreen> m_screen;[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:439:12: [0m[0;1;36mnote: [0m'RefPtr' declared here[0m
+  439 | [0;34musing[0m WTF::RefPtr;[0m
+      | [0;1;32m           ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.cpp:27:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:61:30: [0m[0;1;31merror: [0m[1mno matching constructor for initialization of 'Screen'[0m
+   61 |         [0;34mreturn[0m adoptRef(*[0;34mnew[0m Screen(WTF::move(screen)));[0m
+      | [0;1;32m                             ^      ~~~~~~~~~~~~~~~~~
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:56:7: [0m[0;1;36mnote: [0mcandidate constructor (the implicit copy constructor) not viable: no known conversion from 'std::remove_reference_t<RefPtr<_WPEScreen, RawPtrTraits<_WPEScreen>, DefaultRefDerefTraits<_WPEScreen>> &>' (aka 'WTF::RefPtr<_WPEScreen>') to 'const Screen' for 1st argument[0m
+   56 | [0;34mclass[0m Screen final : [0;34mpublic[0m RefCounted<Screen> {[0m
+      | [0;1;32m      ^~~~~~
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:56:7: [0m[0;1;36mnote: [0mcandidate constructor (the implicit default constructor) not viable: requires 0 arguments, but 1 was provided[0m
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.cpp:66:37: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GRefPtr'[0m
+   66 |     m_screens.append(Screen::create(GRefPtr<PlatformScreen> { platformScreen }));[0m
+      | [0;1;32m                                    ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.cpp:27:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:29:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WebCore/PrivateHeaders/WebCore/FloatRect.h:29:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WebCore/PrivateHeaders/WebCore/BoxExtents.h:28:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WebCore/PrivateHeaders/WebCore/LayoutUnit.h:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/HashFunctions.h:27:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:26:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Ref.h:65:13: [0m[0;1;31merror: [0m[1mcannot initialize object parameter of type 'const WTF::RefCountedBase' with an expression of type 'WebKit::Screen'[0m
+   65 |             ptr->ref();[0m
+      | [0;1;32m            ^~~
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:96:58: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::DefaultRefDerefTraits<WebKit::Screen>::refIfNotNull' requested here[0m
+   96 |     ALWAYS_INLINE RefPtr(T* ptr) : m_ptr(RefDerefTraits::refIfNotNull(ptr)) { }[0m
+      | [0;1;32m                                                         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.cpp:52:12: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::RefPtr<WebKit::Screen>::RefPtr' requested here[0m
+   52 |     [0;34mreturn[0m index != notFound ? m_screens[index].ptr() : [0;32mnullptr[0m;[0m
+      | [0;1;32m           ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.cpp:27:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:29:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WebCore/PrivateHeaders/WebCore/FloatRect.h:29:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WebCore/PrivateHeaders/WebCore/BoxExtents.h:28:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WebCore/PrivateHeaders/WebCore/LayoutUnit.h:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/HashFunctions.h:27:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:26:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Ref.h:78:13: [0m[0;1;31merror: [0m[1mcannot initialize object parameter of type 'const WTF::RefCounted<WebKit::Screen>' with an expression of type 'WebKit::Screen'[0m
+   78 |             ptr->deref();[0m
+      | [0;1;32m            ^~~
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Ref.h:107:29: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::DefaultRefDerefTraits<WebKit::Screen>::derefIfNotNull' requested here[0m
+  107 |             RefDerefTraits::derefIfNotNull(ptr);[0m
+      | [0;1;32m                            ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Vector.h:109:27: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::Ref<WebKit::Screen>::~Ref' requested here[0m
+  109 |                 current->~T();[0m
+      | [0;1;32m                          ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Vector.h:1806:21: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::VectorTypeOperations<WTF::Ref<WebKit::Screen>>::destruct' requested here[0m
+ 1806 |     TypeOperations::destruct(beginSpot.data(), endSpot);[0m
+      | [0;1;32m                    ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Vector.h:1798:5: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::Vector<WTF::Ref<WebKit::Screen>, 1>::removeAt' requested here[0m
+ 1798 |     removeAt(position, [0;32m1[0m);[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Vector.h:1845:13: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::Vector<WTF::Ref<WebKit::Screen>, 1>::removeAt' requested here[0m
+ 1845 |             removeAt(i);[0m
+      | [0;1;32m            ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.cpp:72:15: [0m[0;1;36mnote: [0min instantiation of function template specialization 'WTF::Vector<WTF::Ref<WebKit::Screen>, 1>::removeFirstMatching<(lambda at /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.cpp:72:35)>' requested here[0m
+   72 |     m_screens.removeFirstMatching([platformScreen]([0;34mconst[0m [0;34mauto[0m& item) {[0m
+      | [0;1;32m              ^
+[0m10 errors generated.

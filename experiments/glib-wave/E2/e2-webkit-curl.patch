@@ -1,0 +1,1334 @@
+diff --git a/Source/WTF/wtf/PlatformUse.h b/Source/WTF/wtf/PlatformUse.h
+index 3ac1f0350d..32f8d55c5e 100644
+--- a/Source/WTF/wtf/PlatformUse.h
++++ b/Source/WTF/wtf/PlatformUse.h
+@@ -79,7 +79,7 @@
+ #define USE_FONT_VARIANT_VIA_FEATURES 1
+ #endif
+ 
+-#if PLATFORM(GTK) || PLATFORM(WPE)
++#if (PLATFORM(GTK) || PLATFORM(WPE)) && !defined(USE_SOUP)
+ #define USE_SOUP 1
+ #endif
+ 
+diff --git a/Source/WTF/wtf/URL.cpp b/Source/WTF/wtf/URL.cpp
+index 23f395b80b..22e5a87ed0 100644
+--- a/Source/WTF/wtf/URL.cpp
++++ b/Source/WTF/wtf/URL.cpp
+@@ -1250,7 +1250,7 @@ bool URL::isIPv6Address(StringView string)
+     return (count == 8 && skipState == None) || skipState == Skipped || skipState == Final;
+ }
+ 
+-#if !PLATFORM(COCOA) && !USE(SOUP)
++#if !PLATFORM(COCOA) && !USE(GLIB)
+ 
+ bool URL::hostIsIPAddress(StringView host)
+ {
+diff --git a/Source/WebCore/PlatformWPE.cmake b/Source/WebCore/PlatformWPE.cmake
+index c81e2e5efe..091bce368b 100644
+--- a/Source/WebCore/PlatformWPE.cmake
++++ b/Source/WebCore/PlatformWPE.cmake
+@@ -7,7 +7,14 @@ if (USE_GSTREAMER)
+ endif ()
+ include(platform/ImageDecoders.cmake)
+ include(platform/Skia.cmake)
+-include(platform/Soup.cmake)
++if (USE_CURL)
++    include(platform/Curl.cmake)
++    list(APPEND WebCore_SOURCES platform/network/unix/CurlSSLHandleUnix.cpp)
++    # The GObject API keeps its proxy settings type (plain WTF, no libsoup).
++    list(APPEND WebCore_PRIVATE_FRAMEWORK_HEADERS platform/network/soup/SoupNetworkProxySettings.h)
++else ()
++    include(platform/Soup.cmake)
++endif ()
+ 
+ if (USE_OPENSSL)
+     include(platform/OpenSSL.cmake)
+diff --git a/Source/WebCore/loader/ResourceLoader.cpp b/Source/WebCore/loader/ResourceLoader.cpp
+index e799f49aea..0ee117b28c 100644
+--- a/Source/WebCore/loader/ResourceLoader.cpp
++++ b/Source/WebCore/loader/ResourceLoader.cpp
+@@ -260,7 +260,7 @@ void ResourceLoader::start()
+         return;
+     }
+ 
+-#if USE(SOUP)
++#if USE(GLIB)
+     if (m_request.url().protocolIs("resource"_s) || isPDFJSResourceLoad()) {
+         loadGResource();
+         return;
+diff --git a/Source/WebCore/loader/ResourceLoader.h b/Source/WebCore/loader/ResourceLoader.h
+index 95ca1ecdf2..e2802298e9 100644
+--- a/Source/WebCore/loader/ResourceLoader.h
++++ b/Source/WebCore/loader/ResourceLoader.h
+@@ -236,7 +236,7 @@ private:
+     RetainPtr<CFDictionaryRef> connectionProperties(ResourceHandle*) override;
+ #endif
+ 
+-#if USE(SOUP)
++#if USE(GLIB)
+     void loadGResource();
+ #endif
+ 
+diff --git a/Source/WebCore/loader/cache/CachedResource.cpp b/Source/WebCore/loader/cache/CachedResource.cpp
+index edb71668b3..4432a148ff 100644
+--- a/Source/WebCore/loader/cache/CachedResource.cpp
++++ b/Source/WebCore/loader/cache/CachedResource.cpp
+@@ -422,7 +422,7 @@ static inline bool shouldCacheSchemeIndefinitely(StringView scheme)
+     if (equalLettersIgnoringASCIICase(scheme, "applewebdata"_s))
+         return true;
+ #endif
+-#if USE(SOUP)
++#if USE(GLIB)
+     if (equalLettersIgnoringASCIICase(scheme, "resource"_s))
+         return true;
+ #endif
+diff --git a/Source/WebCore/platform/network/curl/OpenSSLHelper.cpp b/Source/WebCore/platform/network/curl/OpenSSLHelper.cpp
+index 7f8a40fe43..8f8274d0d5 100644
+--- a/Source/WebCore/platform/network/curl/OpenSSLHelper.cpp
++++ b/Source/WebCore/platform/network/curl/OpenSSLHelper.cpp
+@@ -184,7 +184,6 @@ WebCore::CertificateInfo::CertificateChain createCertificateChain(X509_STORE_CTX
+     return pemDataFromCtx(StackOfX509(ctx));
+ }
+ 
+-#if OS(WINDOWS)
+ static String toString(const ASN1_STRING* name)
+ {
+     unsigned char* data { nullptr };
+@@ -196,7 +195,6 @@ static String toString(const ASN1_STRING* name)
+     OPENSSL_free(data);
+     return result;
+ }
+-#endif
+ 
+ static String getSubjectEntry(const X509* x509, int nid)
+ {
+diff --git a/Source/WebCore/platform/network/unix/CurlSSLHandleUnix.cpp b/Source/WebCore/platform/network/unix/CurlSSLHandleUnix.cpp
+new file mode 100644
+index 0000000000..2e156d496d
+--- /dev/null
++++ b/Source/WebCore/platform/network/unix/CurlSSLHandleUnix.cpp
+@@ -0,0 +1,47 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ * SPDX-License-Identifier: BSD-2-Clause
++ *
++ * The curl network stack's TLS defaults on Unix (FreeBSD, NextBSD, Linux):
++ * the system's CA bundle and a modern cipher list.
++ */
++
++#include "config.h"
++#include "CurlSSLHandle.h"
++
++#include <stdlib.h>
++#include <unistd.h>
++
++namespace WebCore {
++
++void CurlSSLHandle::platformInitialize()
++{
++    constexpr auto cipherList =
++        "TLS_AES_128_GCM_SHA256:"
++        "TLS_CHACHA20_POLY1305_SHA256:"
++        "TLS_AES_256_GCM_SHA384:"
++        "ECDHE-ECDSA-AES128-GCM-SHA256:"
++        "ECDHE-RSA-AES128-GCM-SHA256:"
++        "ECDHE-ECDSA-CHACHA20-POLY1305:"
++        "ECDHE-RSA-CHACHA20-POLY1305:"
++        "ECDHE-ECDSA-AES256-GCM-SHA384:"
++        "ECDHE-RSA-AES256-GCM-SHA384"_s;
++    constexpr auto ecCurves = "X25519:P-256:P-384:P-521"_s;
++    setCipherList(cipherList);
++    setECCurves(ecCurves);
++
++    // SSL_CERT_FILE first (as OpenSSL), then the usual bundle places:
++    // FreeBSD/NextBSD, Debian/Devuan/Ubuntu/Arch, Fedora, openSUSE.
++    if (const char* file = getenv("SSL_CERT_FILE"); file && *file && !access(file, R_OK)) {
++        setCACertPath(String::fromUTF8(file));
++        return;
++    }
++    for (const char* path : { "/etc/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/ca-bundle.pem" }) {
++        if (!access(path, R_OK)) {
++            setCACertPath(String::fromUTF8(path));
++            return;
++        }
++    }
++}
++
++} // namespace WebCore
+diff --git a/Source/WebKit/NetworkProcess/cache/NetworkCacheData.h b/Source/WebKit/NetworkProcess/cache/NetworkCacheData.h
+index cc7a0a0e44..eb47db29c8 100644
+--- a/Source/WebKit/NetworkProcess/cache/NetworkCacheData.h
++++ b/Source/WebKit/NetworkProcess/cache/NetworkCacheData.h
+@@ -105,8 +105,7 @@ private:
+ #if USE(GLIB)
+     mutable GRefPtr<GBytes> m_buffer;
+     Box<FileSystem::FileHandle> m_fileHandle;
+-#endif
+-#if USE(CURL)
++#elif USE(CURL)
+     Box<Variant<Vector<uint8_t>, FileSystem::MappedFileData>> m_buffer;
+ #endif
+     bool m_isMap { false };
+diff --git a/Source/WebKit/NetworkProcess/cache/NetworkCacheFileSystem.cpp b/Source/WebKit/NetworkProcess/cache/NetworkCacheFileSystem.cpp
+index 5fed701c75..f6c167b822 100644
+--- a/Source/WebKit/NetworkProcess/cache/NetworkCacheFileSystem.cpp
++++ b/Source/WebKit/NetworkProcess/cache/NetworkCacheFileSystem.cpp
+@@ -45,7 +45,7 @@
+ #include <unistd.h>
+ #endif
+ 
+-#if USE(SOUP)
++#if USE(GLIB)
+ #include <gio/gio.h>
+ #include <wtf/glib/GLibExtras.h>
+ #include <wtf/glib/GRefPtr.h>
+@@ -68,7 +68,7 @@ FileTimes fileTimes(const String& path)
+     if (FileSystem::statFile(FileSystem::fileSystemRepresentation(path).spanIncludingNullTerminator(), fileInfo))
+         return { };
+     return { WallTime::fromRawSeconds(fileInfo.st_birthtime), WallTime::fromRawSeconds(fileInfo.st_mtime) };
+-#elif USE(SOUP)
++#elif USE(GLIB)
+     // There's no st_birthtime in some operating systems like Linux, so we use xattrs to set/get the creation time.
+     GRefPtr<GFile> file = gFileNewForPath(FileSystem::fileSystemRepresentation(path));
+     GRefPtr<GFileInfo> fileInfo = adoptGRef(g_file_query_info(file.get(), "xattr::birthtime,time::modified", G_FILE_QUERY_INFO_NONE, nullptr, nullptr));
+diff --git a/Source/WebKit/NetworkProcess/curl/NetworkStorageSessionCurl.cpp b/Source/WebKit/NetworkProcess/curl/NetworkStorageSessionCurl.cpp
+index 70c853b2ea..3864e1b0c5 100644
+--- a/Source/WebKit/NetworkProcess/curl/NetworkStorageSessionCurl.cpp
++++ b/Source/WebKit/NetworkProcess/curl/NetworkStorageSessionCurl.cpp
+@@ -259,6 +259,20 @@ void NetworkStorageSession::clearAlternativeServices()
+     CurlContext::singleton().clearAlternativeServicesStorageFile();
+ }
+ 
++#if HAVE(COOKIE_CHANGE_LISTENER_API)
++// WPE turns HAVE_COOKIE_CHANGE_LISTENER_API on for the whole port (PlatformHave.h), but only
++// soup and Cocoa implement it. curl: no cookie change notifications (the web process
++// cookie cache then never fills, as on Windows and PlayStation).
++bool NetworkStorageSession::startListeningForCookieChangeNotifications(CookieChangeObserver&, const URL&, const URL&, FrameIdentifier, WebPageProxyIdentifier, ShouldRelaxThirdPartyCookieBlocking, IsKnownCrossSiteTracker)
++{
++    return false;
++}
++
++void NetworkStorageSession::stopListeningForCookieChangeNotifications(CookieChangeObserver&, const HashSet<String>&)
++{
++}
++#endif
++
+ } // namespace WebKit
+ 
+ #endif // USE(CURL)
+diff --git a/Source/WebKit/PlatformWPE.cmake b/Source/WebKit/PlatformWPE.cmake
+index fb52c4b430..76b34c1c10 100644
+--- a/Source/WebKit/PlatformWPE.cmake
++++ b/Source/WebKit/PlatformWPE.cmake
+@@ -3,6 +3,12 @@ if (ENABLE_WPE_PLATFORM)
+ endif ()
+ 
+ include(GNUInstallDirs)
++
++if (USE_CURL)
++    set(WPE_NETWORK_PLATFORM curl)
++else ()
++    set(WPE_NETWORK_PLATFORM soup)
++endif ()
+ include(GLibMacros)
+ include(InspectorGResources.cmake)
+ include(ModernMediaControlsGResources.cmake)
+@@ -61,7 +67,7 @@ if (NOT DEVELOPER_MODE AND NOT CMAKE_SYSTEM_NAME MATCHES "Darwin")
+ endif ()
+ 
+ add_custom_target(webkitwpe-forwarding-headers
+-    COMMAND ${PERL_EXECUTABLE} ${WEBKIT_DIR}/Scripts/generate-forwarding-headers.pl --include-path ${WEBKIT_DIR} --output ${FORWARDING_HEADERS_DIR} --platform wpe --platform soup
++    COMMAND ${PERL_EXECUTABLE} ${WEBKIT_DIR}/Scripts/generate-forwarding-headers.pl --include-path ${WEBKIT_DIR} --output ${FORWARDING_HEADERS_DIR} --platform wpe --platform ${WPE_NETWORK_PLATFORM}
+ )
+ 
+  # These symbolic link allows includes like #include <wpe/WebkitWebView.h> which simulates installed headers.
+@@ -102,6 +108,18 @@ list(APPEND GPUProcess_SOURCES
+ 
+ list(APPEND GPUProcess_INCLUDE_DIRECTORIES ${WebKit_PRIVATE_INCLUDE_DIRECTORIES})
+ 
++if (USE_CURL)
++    include(Platform/Curl.cmake)
++    # The GLib cache files stay (SourcesWPE.txt).
++    list(REMOVE_ITEM WebKit_SOURCES
++        NetworkProcess/cache/NetworkCacheDataCurl.cpp
++        NetworkProcess/cache/NetworkCacheIOChannelCurl.cpp
++    )
++    list(APPEND WebKit_SOURCES UIProcess/curl/WebProcessPoolCurl.cpp)
++else ()
++    list(APPEND WebKit_UNIFIED_SOURCE_LIST_FILES "SourcesWPESoup.txt")
++endif ()
++
+ list(APPEND WebKit_UNIFIED_SOURCE_LIST_FILES
+     "SourcesWPE.txt"
+ )
+@@ -128,8 +146,10 @@ list(APPEND WebKit_SERIALIZATION_IN_FILES
+     Shared/glib/SystemSettings.serialization.in
+     Shared/glib/UserMessage.serialization.in
+ 
+-    Shared/soup/WebCoreArgumentCodersSoup.serialization.in
+ )
++if (NOT USE_CURL)
++    list(APPEND WebKit_SERIALIZATION_IN_FILES Shared/soup/WebCoreArgumentCodersSoup.serialization.in)
++endif ()
+ 
+ list(APPEND WebKit_DERIVED_SOURCES
+     ${WebKit_DERIVED_SOURCES_DIR}/ModernMediaControlsGResourceBundle.c
+diff --git a/Source/WebKit/Shared/API/APIError.cpp b/Source/WebKit/Shared/API/APIError.cpp
+index c5a462b86d..3b3573523c 100644
+--- a/Source/WebKit/Shared/API/APIError.cpp
++++ b/Source/WebKit/Shared/API/APIError.cpp
+@@ -68,7 +68,7 @@ const WTF::String& Error::webKitPluginErrorDomain()
+ #endif
+ }
+ 
+-#if USE(SOUP)
++#if USE(GLIB)
+ const WTF::String& Error::webKitDownloadErrorDomain()
+ {
+     static NeverDestroyed<WTF::String> webKitErrorDomainString(MAKE_STATIC_STRING_IMPL("WebKitDownloadError"));
+diff --git a/Source/WebKit/Shared/API/APIError.h b/Source/WebKit/Shared/API/APIError.h
+index 07d9df6f5d..9186eecae0 100644
+--- a/Source/WebKit/Shared/API/APIError.h
++++ b/Source/WebKit/Shared/API/APIError.h
+@@ -81,7 +81,7 @@ public:
+     };
+     static const WTF::String& webKitPluginErrorDomain();
+ 
+-#if USE(SOUP)
++#if USE(GLIB)
+     enum Download {
+         Transport = 499,
+         CancelledByUser = 400,
+diff --git a/Source/WebKit/Shared/API/glib/WebKitSoupTypesCurl.h b/Source/WebKit/Shared/API/glib/WebKitSoupTypesCurl.h
+new file mode 100644
+index 0000000000..4ba206af19
+--- /dev/null
++++ b/Source/WebKit/Shared/API/glib/WebKitSoupTypesCurl.h
+@@ -0,0 +1,170 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ * SPDX-License-Identifier: BSD-2-Clause
++ *
++ * Experiment E2: the GObject API keeps its libsoup types (SoupMessageHeaders,
++ * SoupCookie) while the network stack is curl (USE_SOUP off). libsoup is
++ * only a types library here. Conversions lifted from WebCore's soup files.
++ */
++
++#pragma once
++
++#if !USE(SOUP)
++
++#include <WebCore/CertificateInfo.h>
++#include <WebCore/Cookie.h>
++#include <WebCore/CurlProxySettings.h>
++#include <WebCore/SoupNetworkProxySettings.h>
++#include <gio/gio.h>
++#include <WebCore/HTTPHeaderMap.h>
++#include <libsoup/soup.h>
++#include <wtf/DateMath.h>
++#include <wtf/glib/GRefPtr.h>
++#include <wtf/glib/GUniquePtr.h>
++#include <string.h>
++#include <wtf/text/CString.h>
++#include <wtf/text/StringBuilder.h>
++#include <wtf/URL.h>
++
++namespace WTF {
++WTF_DEFINE_GPTR_DELETER(SoupCookie, soup_cookie_free)
++WTF_DEFINE_GPTR_DELETER(SoupMessageHeaders, soup_message_headers_unref)
++}
++
++
++
++static inline void webkitHTTPHeadersToSoup(const WebCore::HTTPHeaderMap& headers, SoupMessageHeaders* soupHeaders)
++{
++    for (const auto& header : headers)
++        soup_message_headers_append(soupHeaders, makeUTF8CString(header.key).legacyCStringPointer(), makeUTF8CString(header.value).legacyCStringPointer());
++}
++
++static inline WebCore::HTTPHeaderMap webkitHTTPHeadersFromSoup(SoupMessageHeaders* soupHeaders)
++{
++    WebCore::HTTPHeaderMap headers;
++    SoupMessageHeadersIter iter;
++    soup_message_headers_iter_init(&iter, soupHeaders);
++    const char* name;
++    const char* value;
++    while (soup_message_headers_iter_next(&iter, &name, &value))
++        headers.set(String::fromLatin1(name), String::fromLatin1(value));
++    return headers;
++}
++
++static inline WebCore::Cookie webkitCookieFromSoup(SoupCookie* cookie)
++{
++    WebCore::Cookie result;
++    result.name = String::fromUTF8(soup_cookie_get_name(cookie));
++    result.value = String::fromUTF8(soup_cookie_get_value(cookie));
++    result.domain = String::fromUTF8(soup_cookie_get_domain(cookie));
++    result.path = String::fromUTF8(soup_cookie_get_path(cookie));
++    if (auto* expires = soup_cookie_get_expires(cookie))
++        result.expires = static_cast<double>(g_date_time_to_unix(expires)) * 1000;
++    result.httpOnly = soup_cookie_get_http_only(cookie);
++    result.secure = soup_cookie_get_secure(cookie);
++    result.session = !soup_cookie_get_expires(cookie);
++    switch (soup_cookie_get_same_site_policy(cookie)) {
++    case SOUP_SAME_SITE_POLICY_NONE: result.sameSite = WebCore::Cookie::SameSitePolicy::None; break;
++    case SOUP_SAME_SITE_POLICY_LAX: result.sameSite = WebCore::Cookie::SameSitePolicy::Lax; break;
++    case SOUP_SAME_SITE_POLICY_STRICT: result.sameSite = WebCore::Cookie::SameSitePolicy::Strict; break;
++    }
++    return result;
++}
++
++static inline SoupCookie* webkitCookieToSoup(const WebCore::Cookie& cookie)
++{
++    if (cookie.name.isNull() || cookie.value.isNull() || cookie.domain.isNull() || cookie.path.isNull())
++        return nullptr;
++    SoupCookie* soupCookie = soup_cookie_new(makeUTF8CString(cookie.name).legacyCStringPointer(), makeUTF8CString(cookie.value).legacyCStringPointer(), makeUTF8CString(cookie.domain).legacyCStringPointer(), makeUTF8CString(cookie.path).legacyCStringPointer(), -1);
++    soup_cookie_set_http_only(soupCookie, cookie.httpOnly);
++    soup_cookie_set_secure(soupCookie, cookie.secure);
++    switch (cookie.sameSite) {
++    case WebCore::Cookie::SameSitePolicy::None: soup_cookie_set_same_site_policy(soupCookie, SOUP_SAME_SITE_POLICY_NONE); break;
++    case WebCore::Cookie::SameSitePolicy::Lax: soup_cookie_set_same_site_policy(soupCookie, SOUP_SAME_SITE_POLICY_LAX); break;
++    case WebCore::Cookie::SameSitePolicy::Strict: soup_cookie_set_same_site_policy(soupCookie, SOUP_SAME_SITE_POLICY_STRICT); break;
++    }
++    if (!cookie.session && cookie.expires) {
++        GRefPtr<GDateTime> date = adoptGRef(g_date_time_new_from_unix_utc(*cookie.expires / 1000.));
++        soup_cookie_set_expires(soupCookie, date.get());
++    }
++    return soupCookie;
++}
++
++
++
++// Proxy settings: soup's richer model onto curl's single proxy URL.
++// Lost: per-scheme proxies other than a lone "http"/"https" entry, and PAC (Auto).
++static inline WebCore::CurlProxySettings webkitCurlProxySettings(const WebCore::SoupNetworkProxySettings& settings)
++{
++    using Mode = WebCore::SoupNetworkProxySettings::Mode;
++    switch (settings.mode) {
++    case Mode::NoProxy:
++        return WebCore::CurlProxySettings(WebCore::CurlProxySettings::Mode::NoProxy);
++    case Mode::Custom: {
++        String url;
++        if (!settings.defaultProxyURL.isNull())
++            url = String::fromUTF8(settings.defaultProxyURL.legacyCStringPointer());
++        else {
++            for (auto& entry : settings.proxyMap) {
++                url = String::fromUTF8(entry.value.legacyCStringPointer());
++                break;
++            }
++        }
++        StringBuilder hosts;
++        for (auto& host : settings.ignoreHosts) {
++            if (!hosts.isEmpty())
++                hosts.append(',');
++            hosts.append(String::fromUTF8(host.legacyCStringPointer()));
++        }
++        String ignoreHosts = hosts.toString();
++        return WebCore::CurlProxySettings(URL { url }, WTF::move(ignoreHosts));
++    }
++    case Mode::Default:
++    case Mode::Auto:
++        break;
++    }
++    return WebCore::CurlProxySettings(WebCore::CurlProxySettings::Mode::Default);
++}
++
++// TLS: curl's CertificateInfo holds the peer chain as PEM blocks and an X509_V_ERR code.
++// A GTlsCertificate needs GIO's TLS backend (glib-networking) at run time.
++static inline GRefPtr<GTlsCertificate> webkitTLSCertificateFromCertificateInfo(const WebCore::CertificateInfo& info)
++{
++    Vector<uint8_t> pem;
++    for (auto& certificate : info.certificateChain()) {
++        pem.appendVector(certificate);
++        pem.append('\n');
++    }
++    if (pem.isEmpty())
++        return nullptr;
++    pem.append(0);
++    return adoptGRef(g_tls_certificate_new_from_pem(reinterpret_cast<const char*>(pem.span().data()), -1, nullptr));
++}
++
++static inline GTlsCertificateFlags webkitTLSErrorsFromVerificationError(int error)
++{
++    switch (error) {
++    case 0: return static_cast<GTlsCertificateFlags>(0);
++    case 9: return G_TLS_CERTIFICATE_NOT_ACTIVATED; // X509_V_ERR_CERT_NOT_YET_VALID
++    case 10: return G_TLS_CERTIFICATE_EXPIRED; // X509_V_ERR_CERT_HAS_EXPIRED
++    case 18: case 19: case 20: case 21: return G_TLS_CERTIFICATE_UNKNOWN_CA; // self-signed, no issuer
++    case 23: return G_TLS_CERTIFICATE_REVOKED;
++    case 62: return G_TLS_CERTIFICATE_BAD_IDENTITY; // X509_V_ERR_HOSTNAME_MISMATCH
++    default: return G_TLS_CERTIFICATE_GENERIC_ERROR;
++    }
++}
++
++static inline WebCore::CertificateInfo webkitCertificateInfoFromTLSCertificate(GTlsCertificate* certificate)
++{
++    WebCore::CertificateInfo::CertificateChain chain;
++    for (GTlsCertificate* c = certificate; c; c = g_tls_certificate_get_issuer(c)) {
++        GUniqueOutPtr<char> pem;
++        g_object_get(c, "certificate-pem", &pem.outPtr(), nullptr);
++        if (!pem)
++            break;
++        chain.append(Vector<uint8_t>(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(pem.get()), strlen(pem.get()))));
++    }
++    return WebCore::CertificateInfo(0, WTF::move(chain));
++}
++
++#endif // !USE(SOUP)
+diff --git a/Source/WebKit/Shared/API/glib/WebKitURIRequest.cpp b/Source/WebKit/Shared/API/glib/WebKitURIRequest.cpp
+index ef2486fea5..dcd3dd48b6 100644
+--- a/Source/WebKit/Shared/API/glib/WebKitURIRequest.cpp
++++ b/Source/WebKit/Shared/API/glib/WebKitURIRequest.cpp
+@@ -21,7 +21,11 @@
+ #include "WebKitURIRequest.h"
+ 
+ #include "WebKitURIRequestPrivate.h"
++#if USE(SOUP)
+ #include <WebCore/GUniquePtrSoup.h>
++#else
++#include "WebKitSoupTypesCurl.h"
++#endif
+ #include <glib/gi18n-lib.h>
+ #include <wtf/glib/WTFGType.h>
+ #include <wtf/text/CString.h>
+@@ -174,7 +178,11 @@ SoupMessageHeaders* webkit_uri_request_get_http_headers(WebKitURIRequest* reques
+         return 0;
+ 
+     request->priv->httpHeaders.reset(soup_message_headers_new(SOUP_MESSAGE_HEADERS_REQUEST));
++#if USE(SOUP)
+     request->priv->resourceRequest.updateSoupMessageHeaders(request->priv->httpHeaders.get());
++#else
++    webkitHTTPHeadersToSoup(request->priv->resourceRequest.httpHeaderFields(), request->priv->httpHeaders.get());
++#endif
+     return request->priv->httpHeaders.get();
+ }
+ 
+@@ -215,5 +223,9 @@ void webkitURIRequestGetResourceRequest(WebKitURIRequest* request, ResourceReque
+ {
+     resourceRequest = request->priv->resourceRequest;
+     if (request->priv->httpHeaders)
++#if USE(SOUP)
+         resourceRequest.updateFromSoupMessageHeaders(request->priv->httpHeaders.get());
++#else
++        resourceRequest.setHTTPHeaderFields(webkitHTTPHeadersFromSoup(request->priv->httpHeaders.get()));
++#endif
+ }
+diff --git a/Source/WebKit/Shared/API/glib/WebKitURIResponse.cpp b/Source/WebKit/Shared/API/glib/WebKitURIResponse.cpp
+index 724d74b02f..108cfbe198 100644
+--- a/Source/WebKit/Shared/API/glib/WebKitURIResponse.cpp
++++ b/Source/WebKit/Shared/API/glib/WebKitURIResponse.cpp
+@@ -21,7 +21,11 @@
+ #include "WebKitURIResponse.h"
+ 
+ #include "WebKitURIResponsePrivate.h"
++#if USE(SOUP)
+ #include <WebCore/GUniquePtrSoup.h>
++#else
++#include "WebKitSoupTypesCurl.h"
++#endif
+ #include <glib/gi18n-lib.h>
+ #include <wtf/glib/WTFGType.h>
+ #include <wtf/text/CString.h>
+@@ -282,7 +286,11 @@ SoupMessageHeaders* webkit_uri_response_get_http_headers(WebKitURIResponse* resp
+         return nullptr;
+ 
+     response->priv->httpHeaders.reset(soup_message_headers_new(SOUP_MESSAGE_HEADERS_RESPONSE));
++#if USE(SOUP)
+     response->priv->resourceResponse.updateSoupMessageHeaders(response->priv->httpHeaders.get());
++#else
++    webkitHTTPHeadersToSoup(response->priv->resourceResponse.httpHeaderFields(), response->priv->httpHeaders.get());
++#endif
+     return response->priv->httpHeaders.get();
+ }
+ 
+diff --git a/Source/WebKit/Shared/WebErrors.h b/Source/WebKit/Shared/WebErrors.h
+index 0db79fcdb9..b0caf71f51 100644
+--- a/Source/WebKit/Shared/WebErrors.h
++++ b/Source/WebKit/Shared/WebErrors.h
+@@ -55,7 +55,7 @@ WebCore::ResourceError httpNavigationWithHTTPSOnlyError(const WebCore::ResourceR
+ bool isHttpNavigationWithHTTPSOnlyError(const WebCore::ResourceError&);
+ WebCore::ResourceError pluginWillHandleLoadError(const WebCore::ResourceResponse&);
+ 
+-#if USE(SOUP)
++#if USE(GLIB)
+ WebCore::ResourceError downloadNetworkError(const URL&, const WTF::String&);
+ WebCore::ResourceError downloadCancelledByUserError(const WebCore::ResourceResponse&);
+ WebCore::ResourceError downloadDestinationError(const WebCore::ResourceResponse&, const WTF::String&);
+diff --git a/Source/WebKit/SourcesWPE.txt b/Source/WebKit/SourcesWPE.txt
+index f68d3c20c3..422e226e3a 100644
+--- a/Source/WebKit/SourcesWPE.txt
++++ b/Source/WebKit/SourcesWPE.txt
+@@ -32,8 +32,6 @@ GPUProcess/media/gstreamer/RemoteMediaPlayerProxyGStreamer.cpp
+ 
+ NetworkProcess/Classifier/WebResourceLoadStatisticsStore.cpp
+ 
+-NetworkProcess/Cookies/soup/CookieStorageSoup.cpp
+-NetworkProcess/Cookies/soup/WebCookieManagerSoup.cpp
+ 
+ NetworkProcess/NetworkDataTaskDataURL.cpp
+ 
+@@ -45,13 +43,6 @@ NetworkProcess/glib/NetworkMDNSRegisterGLib.cpp
+ NetworkProcess/glib/WebKitCachedResolver.cpp
+ NetworkProcess/glib/WebKitOverridingResolver.cpp
+ 
+-NetworkProcess/soup/NetworkDataTaskSoup.cpp
+-NetworkProcess/soup/NetworkProcessMainSoup.cpp
+-NetworkProcess/soup/NetworkProcessSoup.cpp
+-NetworkProcess/soup/NetworkSessionSoup.cpp
+-NetworkProcess/soup/NetworkStorageSessionSoup.cpp
+-NetworkProcess/soup/WebKitDirectoryInputStream.cpp
+-NetworkProcess/soup/WebSocketTaskSoup.cpp
+ 
+ NetworkProcess/webrtc/LibWebRTCSocketClient.cpp
+ NetworkProcess/webrtc/NetworkRTCMonitor.cpp
+@@ -219,7 +210,6 @@ UIProcess/API/glib/WebKitXRPermissionRequest.cpp @no-unify
+ 
+ UIProcess/API/libwpe/TouchGestureController.cpp @no-unify
+ 
+-UIProcess/API/soup/HTTPCookieStoreSoup.cpp
+ 
+ UIProcess/API/wpe/InputMethodFilterWPE.cpp @no-unify
+ UIProcess/API/wpe/PageClientImpl.cpp @no-unify
+@@ -300,13 +290,11 @@ UIProcess/WebAuthentication/fido/CtapAuthenticator.cpp
+ UIProcess/WebAuthentication/glib/WebAuthenticatorCoordinatorProxyGLib.cpp
+ 
+ UIProcess/WebsiteData/glib/WebsiteDataStoreGLib.cpp
+-UIProcess/WebsiteData/soup/WebsiteDataStoreSoup.cpp
+ 
+ UIProcess/linux/MemoryPressureMonitor.cpp
+ 
+ UIProcess/skia/ViewSnapshotSkia.cpp
+ 
+-UIProcess/soup/WebProcessPoolSoup.cpp
+ 
+ UIProcess/wpe/AcceleratedBackingStore.cpp
+ UIProcess/wpe/DisplayVBlankMonitorWPE.cpp
+@@ -359,7 +347,6 @@ WebProcess/MediaCache/WebMediaKeyStorageManager.cpp
+ 
+ WebProcess/WebCoreSupport/glib/WebEditorClientGLib.cpp
+ 
+-WebProcess/WebCoreSupport/soup/WebFrameNetworkingContext.cpp
+ 
+ WebProcess/WebCoreSupport/wpe/WebDragClientWPE.cpp
+ WebProcess/WebCoreSupport/wpe/WebEditorClientWPE.cpp
+@@ -376,7 +363,6 @@ WebProcess/WebPage/CoordinatedGraphics/ThreadedCompositor.cpp
+ 
+ WebProcess/WebPage/glib/WebPageGLib.cpp
+ 
+-WebProcess/WebPage/soup/WebCookieCacheSoup.cpp
+ 
+ WebProcess/WebPage/wpe/WebPageWPE.cpp
+ 
+diff --git a/Source/WebKit/SourcesWPESoup.txt b/Source/WebKit/SourcesWPESoup.txt
+new file mode 100644
+index 0000000000..43996f6ca7
+--- /dev/null
++++ b/Source/WebKit/SourcesWPESoup.txt
+@@ -0,0 +1,16 @@
++// The libsoup network stack (not built with USE_CURL).
++
++NetworkProcess/Cookies/soup/CookieStorageSoup.cpp
++NetworkProcess/Cookies/soup/WebCookieManagerSoup.cpp
++NetworkProcess/soup/NetworkDataTaskSoup.cpp
++NetworkProcess/soup/NetworkProcessMainSoup.cpp
++NetworkProcess/soup/NetworkProcessSoup.cpp
++NetworkProcess/soup/NetworkSessionSoup.cpp
++NetworkProcess/soup/NetworkStorageSessionSoup.cpp
++NetworkProcess/soup/WebKitDirectoryInputStream.cpp
++NetworkProcess/soup/WebSocketTaskSoup.cpp
++UIProcess/API/soup/HTTPCookieStoreSoup.cpp
++UIProcess/WebsiteData/soup/WebsiteDataStoreSoup.cpp
++UIProcess/soup/WebProcessPoolSoup.cpp
++WebProcess/WebCoreSupport/soup/WebFrameNetworkingContext.cpp
++WebProcess/WebPage/soup/WebCookieCacheSoup.cpp
+diff --git a/Source/WebKit/UIProcess/API/glib/WebKitAuthenticationRequest.cpp b/Source/WebKit/UIProcess/API/glib/WebKitAuthenticationRequest.cpp
+index 732fcea8b2..6e6abeab83 100644
+--- a/Source/WebKit/UIProcess/API/glib/WebKitAuthenticationRequest.cpp
++++ b/Source/WebKit/UIProcess/API/glib/WebKitAuthenticationRequest.cpp
+@@ -514,5 +514,9 @@ GTlsPasswordFlags webkit_authentication_request_get_certificate_pin_flags(WebKit
+ {
+     g_return_val_if_fail(WEBKIT_IS_AUTHENTICATION_REQUEST(request), G_TLS_PASSWORD_NONE);
+ 
++#if USE(SOUP)
+     return static_cast<GTlsPasswordFlags>(request->priv->authenticationChallenge->core().tlsPasswordFlags());
++#else
++    return G_TLS_PASSWORD_NONE;
++#endif
+ }
+diff --git a/Source/WebKit/UIProcess/API/glib/WebKitAutomationSession.cpp b/Source/WebKit/UIProcess/API/glib/WebKitAutomationSession.cpp
+index cfd60b9198..ef2318f2d4 100644
+--- a/Source/WebKit/UIProcess/API/glib/WebKitAutomationSession.cpp
++++ b/Source/WebKit/UIProcess/API/glib/WebKitAutomationSession.cpp
+@@ -18,6 +18,9 @@
+  */
+ 
+ #include "config.h"
++#if !USE(SOUP)
++#include "WebKitSoupTypesCurl.h"
++#endif
+ #include "WebKitAutomationSession.h"
+ 
+ #include "APIAutomationSessionClient.h"
+@@ -415,7 +418,11 @@ WebKitAutomationSession* webkitAutomationSessionCreate(WebKitWebContext* webCont
+ #else
+                 Ref dataStore = webkitWebsiteDataManagerGetDataStore(webkit_web_context_get_website_data_manager(webContext));
+ #endif
++#if USE(SOUP)
+                 dataStore->setNetworkProxySettings(WTF::move(settings));
++#else
++                dataStore->setNetworkProxySettings(webkitCurlProxySettings(settings));
++#endif
+             }
+         } else {
+             WebKitNetworkProxySettings* proxySettings = nullptr;
+diff --git a/Source/WebKit/UIProcess/API/glib/WebKitCookieManager.cpp b/Source/WebKit/UIProcess/API/glib/WebKitCookieManager.cpp
+index c7124564fc..e9b1cd8a2d 100644
+--- a/Source/WebKit/UIProcess/API/glib/WebKitCookieManager.cpp
++++ b/Source/WebKit/UIProcess/API/glib/WebKitCookieManager.cpp
+@@ -23,7 +23,11 @@
+ 
+ #include "APIHTTPCookieStore.h"
+ #include "NetworkProcessProxy.h"
++#if USE(SOUP)
+ #include "SoupCookiePersistentStorageType.h"
++#else
++#include "WebKitSoupTypesCurl.h"
++#endif
+ #include "WebKitCookieManagerPrivate.h"
+ #include "WebKitEnumTypes.h"
+ #include "WebKitWebsiteDataManagerPrivate.h"
+@@ -104,6 +108,7 @@ static std::array<unsigned, LAST_SIGNAL> signals;
+ 
+ WEBKIT_DEFINE_FINAL_TYPE(WebKitCookieManager, webkit_cookie_manager, G_TYPE_OBJECT, GObject)
+ 
++#if USE(SOUP)
+ static inline SoupCookiePersistentStorageType toSoupCookiePersistentStorageType(WebKitCookiePersistentStorage kitStorage)
+ {
+     switch (kitStorage) {
+@@ -116,6 +121,7 @@ static inline SoupCookiePersistentStorageType toSoupCookiePersistentStorageType(
+         return SoupCookiePersistentStorageType::Text;
+     }
+ }
++#endif
+ 
+ static inline WebKitCookieAcceptPolicy toWebKitCookieAcceptPolicy(WebCore::HTTPCookieAcceptPolicy httpPolicy)
+ {
+@@ -204,7 +210,12 @@ void webkit_cookie_manager_set_persistent_storage(WebKitCookieManager* manager,
+         return;
+ 
+     Ref websiteDataStore = webkitWebsiteDataManagerGetDataStore(manager->priv->dataManager);
++#if USE(SOUP)
+     websiteDataStore->setCookiePersistentStorage(String::fromUTF8(filename), toSoupCookiePersistentStorageType(storage));
++#else
++    UNUSED_PARAM(storage);
++    g_warning("webkit_cookie_manager_set_persistent_storage: not supported by the curl network stack");
++#endif
+ }
+ 
+ /**
+@@ -224,7 +235,11 @@ void webkit_cookie_manager_set_accept_policy(WebKitCookieManager* manager, WebKi
+     g_return_if_fail(WEBKIT_IS_COOKIE_MANAGER(manager));
+ 
+     Ref websiteDataStore = webkitWebsiteDataManagerGetDataStore(manager->priv->dataManager);
++#if USE(SOUP)
+     websiteDataStore->setHTTPCookieAcceptPolicy(toHTTPCookieAcceptPolicy(policy));
++#else
++    manager->priv->cookieStore().setHTTPCookieAcceptPolicy(toHTTPCookieAcceptPolicy(policy), [] { });
++#endif
+ }
+ 
+ /**
+@@ -294,7 +309,11 @@ void webkit_cookie_manager_add_cookie(WebKitCookieManager* manager, SoupCookie*
+     g_return_if_fail(cookie);
+ 
+     GRefPtr<GTask> task = adoptGRef(g_task_new(manager, cancellable, callback, userData));
++#if USE(SOUP)
+     manager->priv->cookieStore().setCookies({ WebCore::Cookie(cookie) }, [task = WTF::move(task)]() {
++#else
++    manager->priv->cookieStore().setCookies({ webkitCookieFromSoup(cookie) }, [task = WTF::move(task)]() {
++#endif
+         g_task_return_boolean(task.get(), TRUE);
+     });
+ }
+@@ -346,7 +365,11 @@ void webkit_cookie_manager_get_cookies(WebKitCookieManager* manager, const gchar
+     manager->priv->cookieStore().cookiesForURL(URL { String::fromUTF8(uri) }, [task = WTF::move(task)](const Vector<WebCore::Cookie>& cookies) {
+         GList* cookiesList = nullptr;
+         for (auto& cookie : cookies)
++#if USE(SOUP)
+             cookiesList = g_list_prepend(cookiesList, cookie.toSoupCookie());
++#else
++            cookiesList = g_list_prepend(cookiesList, webkitCookieToSoup(cookie));
++#endif
+ 
+         g_task_return_pointer(task.get(), g_list_reverse(cookiesList), [](gpointer data) {
+             g_list_free_full(static_cast<GList*>(data), reinterpret_cast<GDestroyNotify>(soup_cookie_free));
+@@ -398,7 +421,11 @@ void webkit_cookie_manager_delete_cookie(WebKitCookieManager* manager, SoupCooki
+     g_return_if_fail(cookie);
+ 
+     GRefPtr<GTask> task = adoptGRef(g_task_new(manager, cancellable, callback, userData));
++#if USE(SOUP)
+     manager->priv->cookieStore().deleteCookie(WebCore::Cookie(cookie), [task = WTF::move(task)]() {
++#else
++    manager->priv->cookieStore().deleteCookie(webkitCookieFromSoup(cookie), [task = WTF::move(task)]() {
++#endif
+         g_task_return_boolean(task.get(), TRUE);
+     });
+ }
+@@ -547,12 +574,25 @@ void webkit_cookie_manager_replace_cookies(WebKitCookieManager* manager, GList*
+ 
+     Vector<WebCore::Cookie> webCookies;
+     for (GList* it = cookies; it; it = g_list_next(it))
++#if USE(SOUP)
+         webCookies.append(WebCore::Cookie(reinterpret_cast<SoupCookie*>(it->data)));
++#else
++        webCookies.append(webkitCookieFromSoup(reinterpret_cast<SoupCookie*>(it->data)));
++#endif
+ 
+     GRefPtr<GTask> task = adoptGRef(g_task_new(manager, cancellable, callback, userData));
++#if USE(SOUP)
+     manager->priv->cookieStore().replaceCookies(WTF::move(webCookies), [task = WTF::move(task)]() {
+         g_task_return_boolean(task.get(), TRUE);
+     });
++#else
++    Ref cookieStore { manager->priv->cookieStore() };
++    cookieStore->deleteAllCookies([cookieStore, webCookies = WTF::move(webCookies), task = WTF::move(task)]() mutable {
++        cookieStore->setCookies(WTF::move(webCookies), [task = WTF::move(task)]() {
++            g_task_return_boolean(task.get(), TRUE);
++        });
++    });
++#endif
+ }
+ 
+ /**
+@@ -594,10 +634,18 @@ void webkit_cookie_manager_get_all_cookies(WebKitCookieManager* manager, GCancel
+     g_return_if_fail(WEBKIT_IS_COOKIE_MANAGER(manager));
+ 
+     GRefPtr<GTask> task = adoptGRef(g_task_new(manager, cancellable, callback, userData));
++#if USE(SOUP)
+     manager->priv->cookieStore().getAllCookies([task = WTF::move(task)](const Vector<WebCore::Cookie>& cookies) {
++#else
++    manager->priv->cookieStore().cookies([task = WTF::move(task)](Vector<WebCore::Cookie>&& cookies) {
++#endif
+         GList* cookiesList = nullptr;
+         for (auto& cookie : cookies)
++#if USE(SOUP)
+             cookiesList = g_list_prepend(cookiesList, cookie.toSoupCookie());
++#else
++            cookiesList = g_list_prepend(cookiesList, webkitCookieToSoup(cookie));
++#endif
+ 
+         g_task_return_pointer(task.get(), g_list_reverse(cookiesList), [](gpointer data) {
+             g_list_free_full(static_cast<GList*>(data), reinterpret_cast<GDestroyNotify>(soup_cookie_free));
+diff --git a/Source/WebKit/UIProcess/API/glib/WebKitCredential.cpp b/Source/WebKit/UIProcess/API/glib/WebKitCredential.cpp
+index b95258167e..b1dde2d2c0 100644
+--- a/Source/WebKit/UIProcess/API/glib/WebKitCredential.cpp
++++ b/Source/WebKit/UIProcess/API/glib/WebKitCredential.cpp
+@@ -157,7 +157,12 @@ WebKitCredential* webkit_credential_new_for_certificate(GTlsCertificate* certifi
+         persistence = WEBKIT_CREDENTIAL_PERSISTENCE_FOR_SESSION;
+     }
+ 
++#if USE(SOUP)
+     return webkitCredentialCreate(WebCore::Credential(certificate, toWebCoreCredentialPersistence(persistence)));
++#else
++    g_warning("webkit_credential_new_for_certificate: client certificates are not supported by the curl network stack");
++    return nullptr;
++#endif
+ }
+ 
+ /**
+@@ -262,7 +267,11 @@ GTlsCertificate* webkit_credential_get_certificate(WebKitCredential* credential)
+ {
+     g_return_val_if_fail(credential, NULL);
+ 
++#if USE(SOUP)
+     return credential->credential.certificate();
++#else
++    return nullptr;
++#endif
+ }
+ 
+ /**
+diff --git a/Source/WebKit/UIProcess/API/glib/WebKitNavigationClient.cpp b/Source/WebKit/UIProcess/API/glib/WebKitNavigationClient.cpp
+index ff634c58c8..a2b1e28f3e 100644
+--- a/Source/WebKit/UIProcess/API/glib/WebKitNavigationClient.cpp
++++ b/Source/WebKit/UIProcess/API/glib/WebKitNavigationClient.cpp
+@@ -68,11 +68,15 @@ private:
+             return;
+         GUniquePtr<GError> error(g_error_new_literal(gQuarkFromString(makeUTF8CString(resourceError.domain())),
+             toWebKitError(resourceError.errorCode()), makeUTF8CString(resourceError.localizedDescription()).legacyCStringPointer()));
++#if USE(SOUP)
+         if (resourceError.tlsErrors()) {
+             webkitWebViewLoadFailedWithTLSErrors(m_webView, resourceError.failingURL().string(), error.get(),
+                 static_cast<GTlsCertificateFlags>(resourceError.tlsErrors()), resourceError.certificate());
+         } else
+             webkitWebViewLoadFailed(m_webView, WEBKIT_LOAD_STARTED, resourceError.failingURL().string(), error.get());
++#else
++        webkitWebViewLoadFailed(m_webView, WEBKIT_LOAD_STARTED, resourceError.failingURL().string(), error.get());
++#endif
+     }
+ 
+     void didCommitNavigation(WebPageProxy&, API::Navigation*, API::Object* /* userData */) override
+diff --git a/Source/WebKit/UIProcess/API/glib/WebKitNetworkSession.cpp b/Source/WebKit/UIProcess/API/glib/WebKitNetworkSession.cpp
+index ea4d7c3386..e880997e80 100644
+--- a/Source/WebKit/UIProcess/API/glib/WebKitNetworkSession.cpp
++++ b/Source/WebKit/UIProcess/API/glib/WebKitNetworkSession.cpp
+@@ -18,6 +18,9 @@
+  */
+ 
+ #include "config.h"
++#if !USE(SOUP)
++#include "WebKitSoupTypesCurl.h"
++#endif
+ 
+ #if ENABLE(2022_GLIB_API)
+ #include "WebKitNetworkSession.h"
+@@ -144,7 +147,11 @@ static void webkitNetworkSessionConstructed(GObject* object)
+     }
+ 
+     priv->tlsErrorsPolicy = WEBKIT_TLS_ERRORS_POLICY_FAIL;
++#if USE(SOUP)
+     webkitWebsiteDataManagerGetDataStore(priv->websiteDataManager.get()).setIgnoreTLSErrors(false);
++#else
++    /* curl: no per-session TLS error policy (CurlSSLHandle is process-wide) */
++#endif
+ }
+ 
+ static void webkit_network_session_class_init(WebKitNetworkSessionClass* sessionClass)
+@@ -403,7 +410,11 @@ void webkit_network_session_set_persistent_credential_storage_enabled(WebKitNetw
+     g_return_if_fail(WEBKIT_IS_NETWORK_SESSION(session));
+ 
+     Ref websiteDataStore = webkitWebsiteDataManagerGetDataStore(session->priv->websiteDataManager.get());
++#if USE(SOUP)
+     websiteDataStore->setPersistentCredentialStorageEnabled(enabled);
++#else
++    UNUSED_PARAM(enabled); /* curl: no persistent credential storage toggle */
++#endif
+ }
+ 
+ /**
+@@ -423,7 +434,11 @@ gboolean webkit_network_session_get_persistent_credential_storage_enabled(WebKit
+     g_return_val_if_fail(WEBKIT_IS_NETWORK_SESSION(session), FALSE);
+ 
+     Ref websiteDataStore = webkitWebsiteDataManagerGetDataStore(session->priv->websiteDataManager.get());
++#if USE(SOUP)
+     return websiteDataStore->persistentCredentialStorageEnabled();
++#else
++    return FALSE;
++#endif
+ }
+ 
+ /**
+@@ -444,7 +459,11 @@ void webkit_network_session_set_tls_errors_policy(WebKitNetworkSession* session,
+ 
+     session->priv->tlsErrorsPolicy = policy;
+     Ref websiteDataStore = webkitWebsiteDataManagerGetDataStore(session->priv->websiteDataManager.get());
++#if USE(SOUP)
+     websiteDataStore->setIgnoreTLSErrors(policy == WEBKIT_TLS_ERRORS_POLICY_IGNORE);
++#else
++    /* curl: no per-session TLS error policy (CurlSSLHandle is process-wide) */
++#endif
+ }
+ 
+ /**
+@@ -483,7 +502,11 @@ void webkit_network_session_allow_tls_certificate_for_host(WebKitNetworkSession*
+     g_return_if_fail(G_IS_TLS_CERTIFICATE(certificate));
+     g_return_if_fail(host);
+ 
++#if USE(SOUP)
+     auto certificateInfo = WebCore::CertificateInfo(certificate, static_cast<GTlsCertificateFlags>(0));
++#else
++    auto certificateInfo = webkitCertificateInfoFromTLSCertificate(certificate);
++#endif
+     Ref websiteDataStore = webkitWebsiteDataManagerGetDataStore(session->priv->websiteDataManager.get());
+     websiteDataStore->allowSpecificHTTPSCertificateForHost(certificateInfo, String::fromUTF8(host));
+ }
+@@ -517,7 +540,11 @@ void webkit_network_session_set_proxy_settings(WebKitNetworkSession* session, We
+         websiteDataStore->setNetworkProxySettings({ });
+         break;
+     case WEBKIT_NETWORK_PROXY_MODE_NO_PROXY:
++#if USE(SOUP)
+         websiteDataStore->setNetworkProxySettings(WebCore::SoupNetworkProxySettings(WebCore::SoupNetworkProxySettings::Mode::NoProxy));
++#else
++        websiteDataStore->setNetworkProxySettings(WebCore::CurlProxySettings(WebCore::CurlProxySettings::Mode::NoProxy));
++#endif
+         break;
+     case WEBKIT_NETWORK_PROXY_MODE_CUSTOM:
+         auto settings = webkitNetworkProxySettingsGetNetworkProxySettings(proxySettings);
+@@ -525,7 +552,11 @@ void webkit_network_session_set_proxy_settings(WebKitNetworkSession* session, We
+             g_warning("Invalid attempt to set custom network proxy settings with an empty WebKitNetworkProxySettings. Use "
+                 "WEBKIT_NETWORK_PROXY_MODE_NO_PROXY to not use any proxy or WEBKIT_NETWORK_PROXY_MODE_DEFAULT to use the default system settings");
+         } else
++#if USE(SOUP)
+             websiteDataStore->setNetworkProxySettings(WTF::move(settings));
++#else
++            websiteDataStore->setNetworkProxySettings(webkitCurlProxySettings(settings));
++#endif
+         break;
+     }
+ }
+@@ -552,7 +583,11 @@ void webkit_network_session_set_proxy_settings(WebKitNetworkSession* session, We
+ void webkit_network_session_set_memory_pressure_settings(WebKitMemoryPressureSettings* settings)
+ {
+     std::optional<MemoryPressureHandler::Configuration> config = settings ? std::make_optional(webkitMemoryPressureSettingsGetMemoryPressureHandlerConfiguration(settings)) : std::nullopt;
++#if USE(SOUP)
+     WebProcessPool::setNetworkProcessMemoryPressureHandlerConfiguration(config);
++#else
++    UNUSED_PARAM(config); /* curl: the network process gets no memory pressure settings */
++#endif
+ }
+ 
+ /**
+@@ -627,7 +662,11 @@ void webkit_network_session_prefetch_dns(WebKitNetworkSession* session, const ch
+ 
+     if (session->priv->dnsPrefetchedHosts.add(String::fromUTF8(hostname)).isNewEntry) {
+         Ref websiteDataStore = webkitWebsiteDataManagerGetDataStore(session->priv->websiteDataManager.get());
++#if USE(SOUP)
+         websiteDataStore->networkProcess().send(Messages::NetworkProcess::PrefetchDNS(String::fromUTF8(hostname)), 0);
++#else
++        /* curl: no PrefetchDNS message */
++#endif
+     }
+     session->priv->dnsPrefetchHystereris.impulse();
+ }
+diff --git a/Source/WebKit/UIProcess/API/glib/WebKitURISchemeRequest.cpp b/Source/WebKit/UIProcess/API/glib/WebKitURISchemeRequest.cpp
+index ae14f9da96..cdfd186652 100644
+--- a/Source/WebKit/UIProcess/API/glib/WebKitURISchemeRequest.cpp
++++ b/Source/WebKit/UIProcess/API/glib/WebKitURISchemeRequest.cpp
+@@ -27,7 +27,11 @@
+ #include "WebKitWebContextPrivate.h"
+ #include "WebKitWebView.h"
+ #include "WebPageProxy.h"
++#if USE(SOUP)
+ #include <WebCore/GUniquePtrSoup.h>
++#else
++#include "WebKitSoupTypesCurl.h"
++#endif
+ #include <WebCore/HTTPParsers.h>
+ #include <WebCore/MIMETypeRegistry.h>
+ #include <WebCore/ResourceError.h>
+@@ -201,7 +205,11 @@ SoupMessageHeaders* webkit_uri_scheme_request_get_http_headers(WebKitURISchemeRe
+ 
+     if (!request->priv->headers) {
+         request->priv->headers.reset(soup_message_headers_new(SOUP_MESSAGE_HEADERS_REQUEST));
++#if USE(SOUP)
+         request->priv->task->request().updateSoupMessageHeaders(request->priv->headers.get());
++#else
++        webkitHTTPHeadersToSoup(request->priv->task->request().httpHeaderFields(), request->priv->headers.get());
++#endif
+     }
+ 
+     return request->priv->headers.get();
+@@ -221,7 +229,17 @@ GInputStream* webkit_uri_scheme_request_get_http_body(WebKitURISchemeRequest* re
+ {
+     g_return_val_if_fail(WEBKIT_IS_URI_SCHEME_REQUEST(request), nullptr);
+ 
++#if USE(SOUP)
+     return request->priv->task->request().createBodyStream().leakRef();
++#else
++    // curl: the body as one memory stream (files in the form data are left out).
++    RefPtr formData = request->priv->task->request().httpBody();
++    if (!formData || formData->isEmpty())
++        return nullptr;
++    auto data = formData->resolveBlobReferences()->flatten();
++    GRefPtr<GBytes> bytes = adoptGRef(g_bytes_new(data.span().data(), data.size()));
++    return g_memory_input_stream_new_from_bytes(bytes.get());
++#endif
+ }
+ 
+ static void webkitURISchemeRequestReadCallback(GInputStream* inputStream, GAsyncResult* result, WebKitURISchemeRequest* schemeRequest)
+@@ -256,7 +274,12 @@ static void webkitURISchemeRequestReadCallback(GInputStream* inputStream, GAsync
+         if (response.mimeType().isEmpty())
+             response.setMimeType(MIMETypeRegistry::mimeTypeForPath(response.url().path()));
+         if (auto* headers = webKitURISchemeResponseGetHeaders(resp))
++#if USE(SOUP)
+             response.updateFromSoupMessageHeaders(headers);
++#else
++            for (auto& header : webkitHTTPHeadersFromSoup(headers))
++                response.setHTTPHeaderField(header.key, header.value);
++#endif
+         priv->task->didReceiveResponse(WTF::move(response));
+     }
+ 
+diff --git a/Source/WebKit/UIProcess/API/glib/WebKitURISchemeResponse.cpp b/Source/WebKit/UIProcess/API/glib/WebKitURISchemeResponse.cpp
+index ffb9cd5d28..3609fe49b8 100644
+--- a/Source/WebKit/UIProcess/API/glib/WebKitURISchemeResponse.cpp
++++ b/Source/WebKit/UIProcess/API/glib/WebKitURISchemeResponse.cpp
+@@ -21,7 +21,11 @@
+ #include "WebKitURISchemeResponsePrivate.h"
+ 
+ #include "WebKitPrivate.h"
++#if USE(SOUP)
+ #include <WebCore/GUniquePtrSoup.h>
++#else
++#include "WebKitSoupTypesCurl.h"
++#endif
+ #include <glib/gi18n-lib.h>
+ #include <wtf/glib/GRefPtr.h>
+ #include <wtf/glib/WTFGType.h>
+diff --git a/Source/WebKit/UIProcess/API/glib/WebKitWebContext.cpp b/Source/WebKit/UIProcess/API/glib/WebKitWebContext.cpp
+index 8a108ee657..ee46f11279 100644
+--- a/Source/WebKit/UIProcess/API/glib/WebKitWebContext.cpp
++++ b/Source/WebKit/UIProcess/API/glib/WebKitWebContext.cpp
+@@ -1765,7 +1765,9 @@ void webkit_web_context_prefetch_dns(WebKitWebContext* context, const char* host
+ 
+     if (context->priv->dnsPrefetchedHosts.add(String::fromUTF8(hostname)).isNewEntry) {
+         auto& websiteDataStore = webkitWebsiteDataManagerGetDataStore(context->priv->websiteDataManager.get());
++#if USE(SOUP)
+         websiteDataStore.networkProcess().send(Messages::NetworkProcess::PrefetchDNS(String::fromUTF8(hostname)), 0);
++#endif
+     }
+     context->priv->dnsPrefetchHystereris.impulse();
+ }
+diff --git a/Source/WebKit/UIProcess/API/glib/WebKitWebResource.cpp b/Source/WebKit/UIProcess/API/glib/WebKitWebResource.cpp
+index c2af8a5d80..9a64e987e2 100644
+--- a/Source/WebKit/UIProcess/API/glib/WebKitWebResource.cpp
++++ b/Source/WebKit/UIProcess/API/glib/WebKitWebResource.cpp
+@@ -272,9 +272,13 @@ void webkitWebResourceFinished(WebKitWebResource* resource)
+ 
+ void webkitWebResourceFailed(WebKitWebResource* resource, WebCore::ResourceError&& resourceError)
+ {
++#if USE(SOUP)
+     if (resourceError.tlsErrors())
+         g_signal_emit(resource, signals[FAILED_WITH_TLS_ERRORS], 0, resourceError.certificate(), static_cast<GTlsCertificateFlags>(resourceError.tlsErrors()));
+     else {
++#else
++    {
++#endif
+         GUniquePtr<GError> error(g_error_new_literal(gQuarkFromString(makeUTF8CString(resourceError.domain())),
+             toWebKitError(resourceError.errorCode()), makeUTF8CString(resourceError.localizedDescription()).legacyCStringPointer()));
+         g_signal_emit(resource, signals[FAILED], 0, error.get());
+diff --git a/Source/WebKit/UIProcess/API/glib/WebKitWebView.cpp b/Source/WebKit/UIProcess/API/glib/WebKitWebView.cpp
+index c3615e8650..5927c37a17 100644
+--- a/Source/WebKit/UIProcess/API/glib/WebKitWebView.cpp
++++ b/Source/WebKit/UIProcess/API/glib/WebKitWebView.cpp
+@@ -83,7 +83,11 @@
+ #include <WebCore/JSDOMExceptionHandling.h>
+ #include <WebCore/RunJavaScriptParameters.h>
+ #include <WebCore/SharedBuffer.h>
++#if USE(SOUP)
+ #include <WebCore/URLSoup.h>
++#else
++#include "WebKitSoupTypesCurl.h"
++#endif
+ #include <glib-object.h>
+ #include <glib/gi18n-lib.h>
+ #include <jsc/JSCContextPrivate.h>
+@@ -373,6 +377,9 @@ struct FrameDisplayedCallback {
+ #endif // PLATFORM(WPE)
+ 
+ struct _WebKitWebViewPrivate {
++#if !USE(SOUP)
++    GRefPtr<GTlsCertificate> tlsInfoCertificate;
++#endif
+     WTF_DEPRECATED_MAKE_STRUCT_FAST_ALLOCATED(_WebKitWebViewPrivate);
+     ~_WebKitWebViewPrivate()
+     {
+@@ -5389,6 +5396,7 @@ gboolean webkit_web_view_get_tls_info(WebKitWebView* webView, GTlsCertificate**
+     if (!mainFrame)
+         return FALSE;
+ 
++#if USE(SOUP)
+     const auto& certificateInfo = mainFrame->certificateInfo();
+     if (certificate)
+         *certificate = certificateInfo.certificate().get();
+@@ -5396,6 +5404,17 @@ gboolean webkit_web_view_get_tls_info(WebKitWebView* webView, GTlsCertificate**
+         *errors = certificateInfo.tlsErrors();
+ 
+     return !!certificateInfo.certificate();
++#else
++    const auto& certificateInfo = mainFrame->certificateInfo();
++    if (certificateInfo.isEmpty())
++        return FALSE;
++    webView->priv->tlsInfoCertificate = webkitTLSCertificateFromCertificateInfo(certificateInfo);
++    if (certificate)
++        *certificate = webView->priv->tlsInfoCertificate.get();
++    if (errors)
++        *errors = webkitTLSErrorsFromVerificationError(certificateInfo.verificationError());
++    return !!webView->priv->tlsInfoCertificate;
++#endif
+ }
+ 
+ #if PLATFORM(GTK) || ENABLE(2022_GLIB_API)
+diff --git a/Source/WebKit/UIProcess/API/glib/WebKitWebsiteDataManager.cpp b/Source/WebKit/UIProcess/API/glib/WebKitWebsiteDataManager.cpp
+index 596e24408f..b919d100b9 100644
+--- a/Source/WebKit/UIProcess/API/glib/WebKitWebsiteDataManager.cpp
++++ b/Source/WebKit/UIProcess/API/glib/WebKitWebsiteDataManager.cpp
+@@ -18,6 +18,9 @@
+  */
+ 
+ #include "config.h"
++#if !USE(SOUP)
++#include "WebKitSoupTypesCurl.h"
++#endif
+ #include "WebKitWebsiteDataManager.h"
+ 
+ #include "ITPThirdPartyData.h"
+@@ -264,7 +267,11 @@ static void webkitWebsiteDataManagerConstructed(GObject* object)
+ 
+     priv->tlsErrorsPolicy = WEBKIT_TLS_ERRORS_POLICY_FAIL;
+     if (priv->websiteDataStore)
++#if USE(SOUP)
+         priv->websiteDataStore->setIgnoreTLSErrors(false);
++#else
++        /* curl: no per-session TLS error policy (CurlSSLHandle is process-wide) */
++#endif
+ }
+ #endif
+ 
+@@ -562,7 +569,11 @@ WebKit::WebsiteDataStore& webkitWebsiteDataManagerGetDataStore(WebKitWebsiteData
+ 
+         priv->websiteDataStore = WebKit::WebsiteDataStore::create(WTF::move(configuration), PAL::SessionID::generatePersistentSessionID());
+ #if !ENABLE(2022_GLIB_API)
++#if USE(SOUP)
+         priv->websiteDataStore->setIgnoreTLSErrors(priv->tlsErrorsPolicy == WEBKIT_TLS_ERRORS_POLICY_IGNORE);
++#else
++        /* curl: no per-session TLS error policy (CurlSSLHandle is process-wide) */
++#endif
+ #endif
+     }
+ 
+@@ -976,7 +987,11 @@ void webkit_website_data_manager_set_persistent_credential_storage_enabled(WebKi
+ {
+     g_return_if_fail(WEBKIT_IS_WEBSITE_DATA_MANAGER(manager));
+ 
++#if USE(SOUP)
+     webkitWebsiteDataManagerGetDataStore(manager).setPersistentCredentialStorageEnabled(enabled);
++#else
++    UNUSED_PARAM(enabled); /* curl: no persistent credential storage toggle */
++#endif
+ }
+ 
+ /**
+@@ -995,7 +1010,11 @@ gboolean webkit_website_data_manager_get_persistent_credential_storage_enabled(W
+ {
+     g_return_val_if_fail(WEBKIT_IS_WEBSITE_DATA_MANAGER(manager), FALSE);
+ 
++#if USE(SOUP)
+     return webkitWebsiteDataManagerGetDataStore(manager).persistentCredentialStorageEnabled();
++#else
++    return FALSE;
++#endif
+ }
+ 
+ /**
+@@ -1015,7 +1034,11 @@ void webkit_website_data_manager_set_tls_errors_policy(WebKitWebsiteDataManager*
+         return;
+ 
+     manager->priv->tlsErrorsPolicy = policy;
++#if USE(SOUP)
+     webkitWebsiteDataManagerGetDataStore(manager).setIgnoreTLSErrors(policy == WEBKIT_TLS_ERRORS_POLICY_IGNORE);
++#else
++    /* curl: no per-session TLS error policy (CurlSSLHandle is process-wide) */
++#endif
+ }
+ 
+ /**
+@@ -1064,7 +1087,11 @@ void webkit_website_data_manager_set_network_proxy_settings(WebKitWebsiteDataMan
+         dataStore.setNetworkProxySettings({ });
+         break;
+     case WEBKIT_NETWORK_PROXY_MODE_NO_PROXY:
++#if USE(SOUP)
+         dataStore.setNetworkProxySettings(WebCore::SoupNetworkProxySettings(WebCore::SoupNetworkProxySettings::Mode::NoProxy));
++#else
++        dataStore.setNetworkProxySettings(WebCore::CurlProxySettings(WebCore::CurlProxySettings::Mode::NoProxy));
++#endif
+         break;
+     case WEBKIT_NETWORK_PROXY_MODE_CUSTOM:
+         auto settings = webkitNetworkProxySettingsGetNetworkProxySettings(proxySettings);
+@@ -1072,7 +1099,11 @@ void webkit_website_data_manager_set_network_proxy_settings(WebKitWebsiteDataMan
+             g_warning("Invalid attempt to set custom network proxy settings with an empty WebKitNetworkProxySettings. Use "
+                 "WEBKIT_NETWORK_PROXY_MODE_NO_PROXY to not use any proxy or WEBKIT_NETWORK_PROXY_MODE_DEFAULT to use the default system settings");
+         } else
++#if USE(SOUP)
+             dataStore.setNetworkProxySettings(WTF::move(settings));
++#else
++            dataStore.setNetworkProxySettings(webkitCurlProxySettings(settings));
++#endif
+         break;
+     }
+ }
+@@ -1406,7 +1437,11 @@ struct _WebKitITPFirstParty {
+ void webkit_website_data_manager_set_memory_pressure_settings(WebKitMemoryPressureSettings* settings)
+ {
+     std::optional<MemoryPressureHandler::Configuration> config = settings ? std::make_optional(webkitMemoryPressureSettingsGetMemoryPressureHandlerConfiguration(settings)) : std::nullopt;
++#if USE(SOUP)
+     WebProcessPool::setNetworkProcessMemoryPressureHandlerConfiguration(config);
++#else
++    UNUSED_PARAM(config); /* curl: the network process gets no memory pressure settings */
++#endif
+ }
+ #endif
+ 
+diff --git a/Source/WebKit/UIProcess/curl/WebProcessPoolCurl.cpp b/Source/WebKit/UIProcess/curl/WebProcessPoolCurl.cpp
+new file mode 100644
+index 0000000000..324202c81b
+--- /dev/null
++++ b/Source/WebKit/UIProcess/curl/WebProcessPoolCurl.cpp
+@@ -0,0 +1,25 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ * SPDX-License-Identifier: BSD-2-Clause
++ */
++
++#include "config.h"
++#include "WebProcessPool.h"
++
++#include "MemoryPressureMonitor.h"
++#include "NetworkProcessCreationParameters.h"
++
++namespace WebKit {
++
++// The curl network process reads the languages itself (CurlRequest).
++void WebProcessPool::platformInitializeNetworkProcess(NetworkProcessCreationParameters& parameters)
++{
++#if OS(LINUX) && !OS(ANDROID)
++    if (MemoryPressureMonitor::disabled())
++        parameters.shouldSuppressMemoryPressureHandler = true;
++#else
++    UNUSED_PARAM(parameters);
++#endif
++}
++
++} // namespace WebKit
+diff --git a/Source/WebKit/WebProcess/Network/WebLoaderStrategy.cpp b/Source/WebKit/WebProcess/Network/WebLoaderStrategy.cpp
+index 0d9da49462..f864268443 100644
+--- a/Source/WebKit/WebProcess/Network/WebLoaderStrategy.cpp
++++ b/Source/WebKit/WebProcess/Network/WebLoaderStrategy.cpp
+@@ -267,7 +267,7 @@ void WebLoaderStrategy::scheduleLoad(ResourceLoader& resourceLoader, CachedResou
+     }
+ #endif
+ 
+-#if USE(SOUP)
++#if USE(GLIB)
+     // For apps that call g_resource_load in a web extension.
+     // https://blogs.gnome.org/alexl/2012/01/26/resources-in-glib/
+     if (resourceLoader.request().url().protocolIs("resource"_s)) {
+diff --git a/Source/cmake/OptionsWPE.cmake b/Source/cmake/OptionsWPE.cmake
+index 4cfb343028..85d1d51a24 100644
+--- a/Source/cmake/OptionsWPE.cmake
++++ b/Source/cmake/OptionsWPE.cmake
+@@ -129,6 +129,7 @@ WEBKIT_OPTION_DEFINE(USE_VULKAN "Whether to build support to use Vulkan." PUBLIC
+ # Private options specific to the WPE port.
+ WEBKIT_OPTION_DEFINE(ENABLE_FUTURE_GLIB_API "Whether to build public API changes intended for a future API version." PRIVATE OFF)
+ WEBKIT_OPTION_DEFINE(USE_EXTERNAL_HOLEPUNCH "Whether to enable external holepunch" PRIVATE OFF)
++WEBKIT_OPTION_DEFINE(USE_CURL "Whether to use WebKit's curl network stack instead of libsoup's." PRIVATE OFF)
+ WEBKIT_OPTION_DEFINE(USE_OPENSSL "Whether to use OpenSSL instead of libgcrypt as the crypto backend." PRIVATE ON)
+ WEBKIT_OPTION_DEFINE(USE_SPIEL "Whether to enable usage of LibSpiel for speech synthesis." PRIVATE OFF)
+ WEBKIT_OPTION_DEFINE(USE_SYSPROF_CAPTURE "Whether to use libsysprof-capture for tracing." PRIVATE ON)
+@@ -465,6 +466,15 @@ else ()
+     SET_AND_EXPOSE_TO_BUILD(HAVE_SOUP_COMPRESSION_DICTIONARY_SUPPORT FALSE)
+ endif ()
+ 
++# The curl network stack (WebCore/platform/network/curl, NetworkProcess/curl)
++# in place of libsoup's. libsoup stays linked as a types library for the
++# GObject API (SoupMessageHeaders, SoupCookie) while GLib is on.
++if (USE_CURL)
++    find_package(CURL 7.87.0 REQUIRED)
++    find_package(LibPSL 0.20.2 REQUIRED)
++    SET_AND_EXPOSE_TO_BUILD(USE_SOUP FALSE)
++endif ()
++
+ if (USE_OPENSSL)
+     find_package(OpenSSL 3.0 REQUIRED)
+ else ()

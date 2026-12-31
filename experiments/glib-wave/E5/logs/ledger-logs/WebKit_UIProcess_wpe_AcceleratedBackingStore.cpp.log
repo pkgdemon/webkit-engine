@@ -1,0 +1,589 @@
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:27:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.h:29:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/FenceMonitor.h:50:13: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GSource'[0m
+   50 |     GRefPtr<GSource> m_source;[0m
+      | [0;1;32m            ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:27:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.h:105:5: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'; did you mean 'RefPtr'?[0m
+  105 |     GRefPtr<WPEView> m_wpeView;[0m
+      | [0;1;32m    ^~~~~~~
+[0m      | [0;32m    RefPtr
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:439:12: [0m[0;1;36mnote: [0m'RefPtr' declared here[0m
+  439 | [0;34musing[0m WTF::RefPtr;[0m
+      | [0;1;32m           ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:27:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.h:109:5: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'; did you mean 'RefPtr'?[0m
+  109 |     GRefPtr<WPEBuffer> m_pendingBuffer;[0m
+      | [0;1;32m    ^~~~~~~
+[0m      | [0;32m    RefPtr
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:439:12: [0m[0;1;36mnote: [0m'RefPtr' declared here[0m
+  439 | [0;34musing[0m WTF::RefPtr;[0m
+      | [0;1;32m           ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:27:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.h:110:5: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'; did you mean 'RefPtr'?[0m
+  110 |     GRefPtr<WPEBuffer> m_committedBuffer;[0m
+      | [0;1;32m    ^~~~~~~
+[0m      | [0;32m    RefPtr
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:439:12: [0m[0;1;36mnote: [0m'RefPtr' declared here[0m
+  439 | [0;34musing[0m WTF::RefPtr;[0m
+      | [0;1;32m           ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:27:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.h:112:39: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GRefPtr'[0m
+  112 |     HashMap<RendererBufferIdentifier, GRefPtr<WPEBuffer>> m_buffers;[0m
+      | [0;1;32m                                      ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.h:72:42: [0m[0;1;31merror: [0m[1mcannot initialize object parameter of type 'const WTF::RefCountedBase' with an expression of type 'const WebKit::AcceleratedBackingStore'[0m
+   72 |     [0;34mvoid[0m ref() [0;34mconst[0m final { RefCounted::ref(); }[0m
+      | [0;1;32m                                         ^~~
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.h:73:44: [0m[0;1;31merror: [0m[1mcannot initialize object parameter of type 'const WTF::RefCounted<WebKit::AcceleratedBackingStore>' with an expression of type 'const WebKit::AcceleratedBackingStore'[0m
+   73 |     [0;34mvoid[0m deref() [0;34mconst[0m final { RefCounted::deref(); }[0m
+      | [0;1;32m                                           ^~~~~
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:36:
+[1m/build/e5/poison/wpe/wpe-platform.h:1:2: [0m[0;1;31merror: [0m[1m"GLIB-POISON: <wpe/wpe-platform.h> included"[0m
+    1 | #error [0;32m"GLIB-POISON: <wpe/wpe-platform.h> included"[0m
+      | [0;1;32m ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:28:
+[1m/build/e5/poison/gio/gio.h:1:2: [0m[0;1;31merror: [0m[1m"GLIB-POISON: <gio/gio.h> included"[0m
+    1 | #error [0;32m"GLIB-POISON: <gio/gio.h> included"[0m
+      | [0;1;32m ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:29:
+[1m/build/e5/poison/glib-object.h:1:2: [0m[0;1;31merror: [0m[1m"GLIB-POISON: <glib-object.h> included"[0m
+    1 | #error [0;32m"GLIB-POISON: <glib-object.h> included"[0m
+      | [0;1;32m ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:34:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GMallocString.h:33:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:48:35: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_free'; did you mean 'free'?[0m
+   48 |     [0;34mstatic[0m [0;34mvoid[0m free([0;34mvoid[0m* ptr) { g_free(ptr); }[0m
+      | [0;1;32m                                  ^~~~~~
+[0m      | [0;32m                                  free
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:48:17: [0m[0;1;36mnote: [0m'free' declared here[0m
+   48 |     [0;34mstatic[0m [0;34mvoid[0m free([0;34mvoid[0m* ptr) { g_free(ptr); }[0m
+      | [0;1;32m                ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:77:64: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GError'[0m
+   77 | WTF_EXPORT_PRIVATE std::expected<GMallocSpan<[0;34mchar[0m>, GUniquePtr<GError>> gFileGetContents(UTF8CStringView);[0m
+      | [0;1;32m                                                               ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:78:70: [0m[0;1;31merror: [0m[1munknown type name 'GKeyFile'[0m
+   78 | WTF_EXPORT_PRIVATE GMallocSpan<[0;34mchar[0m*, GMallocStrv> gKeyFileGetGroups(GKeyFile*);[0m
+      | [0;1;32m                                                                     ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:79:78: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GError'[0m
+   79 | WTF_EXPORT_PRIVATE std::expected<GMallocSpan<[0;34mchar[0m*, GMallocStrv>, GUniquePtr<GError>> gKeyFileGetKeys(GKeyFile*, UTF8CStringView groupName);[0m
+      | [0;1;32m                                                                             ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:79:103: [0m[0;1;31merror: [0m[1munknown type name 'GKeyFile'[0m
+   79 | WTF_EXPORT_PRIVATE std::expected<GMallocSpan<[0;34mchar[0m*, GMallocStrv>, GUniquePtr<GError>> gKeyFileGetKeys(GKeyFile*, UTF8CStringView groupName);[0m
+      | [0;1;32m                                                                                                      ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:80:78: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GError'[0m
+   80 | WTF_EXPORT_PRIVATE std::expected<GMallocSpan<[0;34mchar[0m*, GMallocStrv>, GUniquePtr<GError>> gKeyFileGetStringList(GKeyFile*, UTF8CStringView groupName, UTF8CStringView key);[0m
+      | [0;1;32m                                                                             ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:80:109: [0m[0;1;31merror: [0m[1munknown type name 'GKeyFile'[0m
+   80 | WTF_EXPORT_PRIVATE std::expected<GMallocSpan<[0;34mchar[0m*, GMallocStrv>, GUniquePtr<GError>> gKeyFileGetStringList(GKeyFile*, UTF8CStringView groupName, UTF8CStringView key);[0m
+      | [0;1;32m                                                                                                            ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:81:32: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GParamSpec'[0m
+   81 | WTF_EXPORT_PRIVATE GMallocSpan<GParamSpec*> gObjectClassGetProperties(GObjectClass*);[0m
+      | [0;1;32m                               ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:81:43: [0m[0;1;31merror: [0m[1mexpected expression[0m
+   81 | WTF_EXPORT_PRIVATE GMallocSpan<GParamSpec*> gObjectClassGetProperties(GObjectClass*);[0m
+      | [0;1;32m                                          ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:81:71: [0m[0;1;31merror: [0m[1munknown type name 'GObjectClass'[0m
+   81 | WTF_EXPORT_PRIVATE GMallocSpan<GParamSpec*> gObjectClassGetProperties(GObjectClass*);[0m
+      | [0;1;32m                                                                      ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:82:75: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GVariant'; did you mean 'Variant'?[0m
+   82 | WTF_EXPORT_PRIVATE GMallocSpan<[0;34mconst[0m [0;34mchar[0m*> gVariantGetStrv([0;34mconst[0m GRefPtr<GVariant>&);[0m
+      | [0;1;32m                                                                          ^~~~~~~~
+[0m      | [0;32m                                                                          Variant
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Variant.h:2457:26: [0m[0;1;36mnote: [0m'Variant' declared here[0m
+ 2457 | [0;34mtemplate[0m<[0;34mtypename[0m... Ts> [0;34musing[0m Variant = mpark::variant<Ts...>;[0m
+      | [0;1;32m                         ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:34:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GMallocString.h:33:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:82:75: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GVariant'; did you mean 'Variant'?[0m
+   82 | WTF_EXPORT_PRIVATE GMallocSpan<[0;34mconst[0m [0;34mchar[0m*> gVariantGetStrv([0;34mconst[0m GRefPtr<GVariant>&);[0m
+      | [0;1;32m                                                                          ^~~~~~~~
+[0m      | [0;32m                                                                          Variant
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Variant.h:2457:26: [0m[0;1;36mnote: [0m'Variant' declared here[0m
+ 2457 | [0;34mtemplate[0m<[0;34mtypename[0m... Ts> [0;34musing[0m Variant = mpark::variant<Ts...>;[0m
+      | [0;1;32m                         ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:34:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GMallocString.h:33:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:82:75: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GVariant'[0m
+   82 | WTF_EXPORT_PRIVATE GMallocSpan<[0;34mconst[0m [0;34mchar[0m*> gVariantGetStrv([0;34mconst[0m GRefPtr<GVariant>&);[0m
+      | [0;1;32m                                                                          ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:84:38: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GBytes'; did you mean 'asBytes'?[0m
+   84 | [0;34minline[0m std::span<[0;34mconst[0m uint8_t> span(GBytes* bytes LIFETIME_BOUND)[0m
+      | [0;1;32m                                     ^~~~~~
+[0m      | [0;32m                                     asBytes
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/StdLibExtras.h:989:99: [0m[0;1;36mnote: [0m'asBytes' declared here[0m
+  989 | std::span<[0;34mconst[0m uint8_t, Extent == std::dynamic_extent ? std::dynamic_extent: Extent * [0;34msizeof[0m(T)> asBytes(std::span<T, Extent> span LIFETIME_BOUND)[0m
+      | [0;1;32m                                                                                                  ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:34:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GMallocString.h:33:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:84:33: [0m[0;1;31merror: [0m[1mredefinition of 'span' as different kind of symbol[0m
+   84 | [0;34minline[0m std::span<[0;34mconst[0m uint8_t> span(GBytes* bytes LIFETIME_BOUND)[0m
+      | [0;1;32m                                ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/text/StringCommon.h:45:41: [0m[0;1;36mnote: [0mprevious definition is here[0m
+   45 | [0;34minline[0m std::span<[0;34mconst[0m Latin1Character> span([0;34mconst[0m Latin1Character& character LIFETIME_BOUND)[0m
+      | [0;1;32m                                        ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:34:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GMallocString.h:33:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:84:52: [0m[0;1;31merror: [0m[1man attribute list cannot appear here[0m
+   84 | [0;34minline[0m std::span<[0;34mconst[0m uint8_t> span(GBytes* bytes LIFETIME_BOUND)[0m
+      | [0;1;32m                                                   ^~~~~~~~~~~~~~
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Compiler.h:286:24: [0m[0;1;36mnote: [0mexpanded from macro 'LIFETIME_BOUND'[0m
+  286 | #define LIFETIME_BOUND [[clang::lifetimebound]][0m
+      | [0;1;32m                       ^~~~~~~~~~~~~~~~~~~~~~~~
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:34:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GMallocString.h:33:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:84:46: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'bytes'[0m
+   84 | [0;34minline[0m std::span<[0;34mconst[0m uint8_t> span(GBytes* bytes LIFETIME_BOUND)[0m
+      | [0;1;32m                                             ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:84:67: [0m[0;1;31merror: [0m[1mexpected ';' after top level declarator[0m
+   84 | [0;34minline[0m std::span<[0;34mconst[0m uint8_t> span(GBytes* bytes LIFETIME_BOUND)[0m
+      | [0;1;32m                                                                  ^
+[0m      | [0;32m                                                                  ;
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:91:52: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GBytes'; did you mean 'asBytes'?[0m
+   91 | [0;34minline[0m std::span<[0;34mconst[0m uint8_t> span([0;34mconst[0m GRefPtr<GBytes>& bytes LIFETIME_BOUND)[0m
+      | [0;1;32m                                                   ^~~~~~
+[0m      | [0;32m                                                   asBytes
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/StdLibExtras.h:989:99: [0m[0;1;36mnote: [0m'asBytes' declared here[0m
+  989 | std::span<[0;34mconst[0m uint8_t, Extent == std::dynamic_extent ? std::dynamic_extent: Extent * [0;34msizeof[0m(T)> asBytes(std::span<T, Extent> span LIFETIME_BOUND)[0m
+      | [0;1;32m                                                                                                  ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:34:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GMallocString.h:33:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:91:44: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'; did you mean 'RefPtr'?[0m
+   91 | [0;34minline[0m std::span<[0;34mconst[0m uint8_t> span([0;34mconst[0m GRefPtr<GBytes>& bytes LIFETIME_BOUND)[0m
+      | [0;1;32m                                           ^~~~~~~
+[0m      | [0;32m                                           RefPtr
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:84:7: [0m[0;1;36mnote: [0m'RefPtr' declared here[0m
+   84 | [0;34mclass[0m RefPtr {[0m
+      | [0;1;32m      ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:34:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GMallocString.h:33:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:91:52: [0m[0;1;31merror: [0m[1mtemplate argument for template type parameter must be a type[0m
+   91 | [0;34minline[0m std::span<[0;34mconst[0m uint8_t> span([0;34mconst[0m GRefPtr<GBytes>& bytes LIFETIME_BOUND)[0m
+      | [0;1;32m                                                   ^~~~~~
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:83:19: [0m[0;1;36mnote: [0mtemplate parameter is declared here[0m
+   83 | [0;34mtemplate[0m<[0;34mtypename[0m T, [0;34mtypename[0m _PtrTraits, [0;34mtypename[0m _RefDerefTraits>[0m
+      | [0;1;32m                  ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:34:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GMallocString.h:33:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:96:38: [0m[0;1;31merror: [0m[1munknown type name 'GByteArray'[0m
+   96 | [0;34minline[0m std::span<[0;34mconst[0m uint8_t> span(GByteArray* array LIFETIME_BOUND)[0m
+      | [0;1;32m                                     ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:103:52: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GByteArray'[0m
+  103 | [0;34minline[0m std::span<[0;34mconst[0m uint8_t> span([0;34mconst[0m GRefPtr<GByteArray>& array LIFETIME_BOUND)[0m
+      | [0;1;32m                                                   ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:109:26: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GArray'; did you mean 'toArray'?[0m
+  109 | [0;34minline[0m std::span<T> span(GArray* array LIFETIME_BOUND)[0m
+      | [0;1;32m                         ^~~~~~
+[0m      | [0;32m                         toArray
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/StdLibExtras.h:890:87: [0m[0;1;36mnote: [0m'toArray' declared here[0m
+  890 | NODELETE [[nodiscard]] SUPPRESS_NODELETE [0;34mconstexpr[0m std::array<std::remove_cv_t<T>, N> toArray(T (&array)[N])[0m
+      | [0;1;32m                                                                                      ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:34:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GMallocString.h:33:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:109:21: [0m[0;1;31merror: [0m[1mredefinition of 'span' as different kind of symbol[0m
+  109 | [0;34minline[0m std::span<T> span(GArray* array LIFETIME_BOUND)[0m
+      | [0;1;32m                    ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/text/StringCommon.h:45:41: [0m[0;1;36mnote: [0mprevious definition is here[0m
+   45 | [0;34minline[0m std::span<[0;34mconst[0m Latin1Character> span([0;34mconst[0m Latin1Character& character LIFETIME_BOUND)[0m
+      | [0;1;32m                                        ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:34:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GMallocString.h:33:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:109:40: [0m[0;1;31merror: [0m[1man attribute list cannot appear here[0m
+  109 | [0;34minline[0m std::span<T> span(GArray* array LIFETIME_BOUND)[0m
+      | [0;1;32m                                       ^~~~~~~~~~~~~~
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Compiler.h:286:24: [0m[0;1;36mnote: [0mexpanded from macro 'LIFETIME_BOUND'[0m
+  286 | #define LIFETIME_BOUND [[clang::lifetimebound]][0m
+      | [0;1;32m                       ^~~~~~~~~~~~~~~~~~~~~~~~
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:34:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GMallocString.h:33:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:109:34: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'array'[0m
+  109 | [0;34minline[0m std::span<T> span(GArray* array LIFETIME_BOUND)[0m
+      | [0;1;32m                                 ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:109:55: [0m[0;1;31merror: [0m[1mexpected ';' after top level declarator[0m
+  109 | [0;34minline[0m std::span<T> span(GArray* array LIFETIME_BOUND)[0m
+      | [0;1;32m                                                      ^
+[0m      | [0;32m                                                      ;
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:118:34: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GArray'[0m
+  118 | [0;34minline[0m std::span<T> span(GRefPtr<GArray>& array LIFETIME_BOUND)[0m
+      | [0;1;32m                                 ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:123:38: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GVariant'; did you mean 'Variant'?[0m
+  123 | [0;34minline[0m std::span<[0;34mconst[0m uint8_t> span(GVariant* variant LIFETIME_BOUND)[0m
+      | [0;1;32m                                     ^~~~~~~~
+[0m      | [0;32m                                     Variant
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Variant.h:2457:26: [0m[0;1;36mnote: [0m'Variant' declared here[0m
+ 2457 | [0;34mtemplate[0m<[0;34mtypename[0m... Ts> [0;34musing[0m Variant = mpark::variant<Ts...>;[0m
+      | [0;1;32m                         ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:34:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GMallocString.h:33:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:123:38: [0m[0;1;31merror: [0m[1munknown type name 'GVariant'[0m
+  123 | [0;34minline[0m std::span<[0;34mconst[0m uint8_t> span(GVariant* variant LIFETIME_BOUND)[0m
+      | [0;1;32m                                     ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:130:52: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GVariant'; did you mean 'Variant'?[0m
+  130 | [0;34minline[0m std::span<[0;34mconst[0m uint8_t> span([0;34mconst[0m GRefPtr<GVariant>& variant LIFETIME_BOUND)[0m
+      | [0;1;32m                                                   ^~~~~~~~
+[0m      | [0;32m                                                   Variant
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Variant.h:2457:26: [0m[0;1;36mnote: [0m'Variant' declared here[0m
+ 2457 | [0;34mtemplate[0m<[0;34mtypename[0m... Ts> [0;34musing[0m Variant = mpark::variant<Ts...>;[0m
+      | [0;1;32m                         ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:34:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GMallocString.h:33:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:130:52: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GVariant'; did you mean 'Variant'?[0m
+  130 | [0;34minline[0m std::span<[0;34mconst[0m uint8_t> span([0;34mconst[0m GRefPtr<GVariant>& variant LIFETIME_BOUND)[0m
+      | [0;1;32m                                                   ^~~~~~~~
+[0m      | [0;32m                                                   Variant
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Variant.h:2457:26: [0m[0;1;36mnote: [0m'Variant' declared here[0m
+ 2457 | [0;34mtemplate[0m<[0;34mtypename[0m... Ts> [0;34musing[0m Variant = mpark::variant<Ts...>;[0m
+      | [0;1;32m                         ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:34:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GMallocString.h:33:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:130:52: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GVariant'[0m
+  130 | [0;34minline[0m std::span<[0;34mconst[0m uint8_t> span([0;34mconst[0m GRefPtr<GVariant>& variant LIFETIME_BOUND)[0m
+      | [0;1;32m                                                   ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:139:17: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_strv_length'[0m
+  139 |     [0;34mauto[0m size = g_strv_length(strv);[0m
+      | [0;1;32m                ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:143:43: [0m[0;1;31merror: [0m[1mno template named 'GUniquePtr'[0m
+  143 | [0;34mstatic[0m [0;34minline[0m std::span<[0;34mchar[0m*> span([0;34mconst[0m GUniquePtr<[0;34mchar[0m*>& strv LIFETIME_BOUND)[0m
+      | [0;1;32m                                          ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:152:17: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_strv_length'[0m
+  152 |     [0;34mauto[0m size = g_strv_length([0;34mconst_cast[0m<[0;34mchar[0m**>(strv));[0m
+      | [0;1;32m                ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:157:26: [0m[0;1;31merror: [0m[1munknown type name 'GPtrArray'; did you mean 'Int8Array'?[0m
+  157 | [0;34minline[0m std::span<T> span(GPtrArray* array LIFETIME_BOUND)[0m
+      | [0;1;32m                         ^~~~~~~~~
+[0m      | [0;32m                         Int8Array
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/JavaScriptCore/PrivateHeaders/JavaScriptCore/TypedArrayAdaptersForwardDeclarations.h:59:12: [0m[0;1;36mnote: [0m'Int8Array' declared here[0m
+   59 | [0;34musing[0m JSC::Int8Array;[0m
+      | [0;1;32m           ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:34:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GMallocString.h:33:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:162:67: [0m[0;1;31merror: [0m[1mimplicit instantiation of undefined template 'JSC::GenericTypedArrayView<JSC::Int8Adaptor>'[0m
+  162 |     [0;34mreturn[0m unsafeMakeSpan([0;34mstatic_cast[0m<T*>([0;34mstatic_cast[0m<[0;34mvoid[0m*>(array->pdata)), array->len);[0m
+      | [0;1;32m                                                                  ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/JavaScriptCore/PrivateHeaders/JavaScriptCore/TypedArrayAdaptersForwardDeclarations.h:43:34: [0m[0;1;36mnote: [0mtemplate is declared here[0m
+   43 | [0;34mtemplate[0m<[0;34mtypename[0m Adaptor> [0;34mclass[0m GenericTypedArrayView;[0m
+      | [0;1;32m                                 ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:34:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GMallocString.h:33:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:162:83: [0m[0;1;31merror: [0m[1mimplicit instantiation of undefined template 'JSC::GenericTypedArrayView<JSC::Int8Adaptor>'[0m
+  162 |     [0;34mreturn[0m unsafeMakeSpan([0;34mstatic_cast[0m<T*>([0;34mstatic_cast[0m<[0;34mvoid[0m*>(array->pdata)), array->len);[0m
+      | [0;1;32m                                                                                  ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/JavaScriptCore/PrivateHeaders/JavaScriptCore/TypedArrayAdaptersForwardDeclarations.h:43:34: [0m[0;1;36mnote: [0mtemplate is declared here[0m
+   43 | [0;34mtemplate[0m<[0;34mtypename[0m Adaptor> [0;34mclass[0m GenericTypedArrayView;[0m
+      | [0;1;32m                                 ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:34:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GMallocString.h:33:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GSpanExtras.h:166:34: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GPtrArray'[0m
+  166 | [0;34minline[0m std::span<T> span(GRefPtr<GPtrArray>& array LIFETIME_BOUND)[0m
+      | [0;1;32m                                 ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:34:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GMallocString.h:55:46: [0m[0;1;31merror: [0m[1mno template named 'GUniquePtr'[0m
+   55 |     [0;34mstatic[0m GMallocString unsafeAdoptFromUTF8(GUniquePtr<[0;34mchar[0m>&& pointer)[0m
+      | [0;1;32m                                             ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GMallocString.h:60:46: [0m[0;1;31merror: [0m[1mno template named 'GUniqueOutPtr'[0m
+   60 |     [0;34mstatic[0m GMallocString unsafeAdoptFromUTF8(GUniqueOutPtr<[0;34mchar[0m>&& pointer)[0m
+      | [0;1;32m                                             ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:38:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:58:12: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_strdup'[0m
+   58 |     [0;34mreturn[0m g_strdup(string.utf8());[0m
+      | [0;1;32m           ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:63:9: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GBytes'[0m
+   63 | GRefPtr<GBytes> gBytesNew(std::span<T, Extent> data)[0m
+      | [0;1;32m        ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:71:9: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GBytes'[0m
+   71 | GRefPtr<GBytes> gBytesNewStatic(std::span<T, Extent> data)[0m
+      | [0;1;32m        ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:76:8: [0m[0;1;31merror: [0m[1munknown type name 'gboolean'[0m
+   76 | [0;34minline[0m gboolean gKeyFileLoadFromData(GKeyFile* keyFile, UTF8CStringView data, GKeyFileFlags flags, GError** error)[0m
+      | [0;1;32m       ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:76:38: [0m[0;1;31merror: [0m[1munknown type name 'GKeyFile'[0m
+   76 | [0;34minline[0m gboolean gKeyFileLoadFromData(GKeyFile* keyFile, UTF8CStringView data, GKeyFileFlags flags, GError** error)[0m
+      | [0;1;32m                                     ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:76:79: [0m[0;1;31merror: [0m[1munknown type name 'GKeyFileFlags'[0m
+   76 | [0;34minline[0m gboolean gKeyFileLoadFromData(GKeyFile* keyFile, UTF8CStringView data, GKeyFileFlags flags, GError** error)[0m
+      | [0;1;32m                                                                              ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:76:100: [0m[0;1;31merror: [0m[1munknown type name 'GError'[0m
+   76 | [0;34minline[0m gboolean gKeyFileLoadFromData(GKeyFile* keyFile, UTF8CStringView data, GKeyFileFlags flags, GError** error)[0m
+      | [0;1;32m                                                                                                   ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:85:47: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_markup_escape_text'[0m
+   85 |     [0;34mreturn[0m GMallocString::unsafeAdoptFromUTF8(g_markup_escape_text(characters.empty() ? [0;32m""[0m : characters.data(), characters.size()));[0m
+      | [0;1;32m                                              ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:91:38: [0m[0;1;31merror: [0m[1munknown type name 'GMemoryInputStream'[0m
+   91 | [0;34mvoid[0m gMemoryInputStreamAddStaticData(GMemoryInputStream* stream, std::span<T, Extent> data)[0m
+      | [0;1;32m                                     ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:96:39: [0m[0;1;31merror: [0m[1munknown type name 'GMemoryInputStream'[0m
+   96 | [0;34minline[0m [0;34mvoid[0m gMemoryInputStreamAddData(GMemoryInputStream* stream, GMallocString&& string)[0m
+      | [0;1;32m                                      ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:99:71: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_free'[0m
+   99 |     g_memory_input_stream_add_data(stream, string.leakUTF8(), length, g_free);[0m
+      | [0;1;32m                                                                      ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:105:9: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GInputStream'[0m
+  105 | GRefPtr<GInputStream> gMemoryInputStreamNewFromStaticData(std::span<T, Extent> data)[0m
+      | [0;1;32m        ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:110:16: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GInputStream'[0m
+  110 | [0;34minline[0m GRefPtr<GInputStream> gMemoryInputStreamNewFromData(GMallocString&& string)[0m
+      | [0;1;32m               ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:113:85: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_free'[0m
+  113 |     [0;34mreturn[0m adoptGRef(g_memory_input_stream_new_from_data(string.leakUTF8(), length, g_free));[0m
+      | [0;1;32m                                                                                    ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:116:8: [0m[0;1;31merror: [0m[1munknown type name 'GQuark'[0m
+  116 | [0;34minline[0m GQuark gQuarkFromString(UTF8CStringView string)[0m
+      | [0;1;32m       ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:118:12: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_quark_from_string'[0m
+  118 |     [0;34mreturn[0m g_quark_from_string(string.utf8());[0m
+      | [0;1;32m           ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:121:16: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GFile'[0m
+  121 | [0;34minline[0m GRefPtr<GFile> gFileNewForPath(UTF8CStringView path)[0m
+      | [0;1;32m               ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:123:22: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_file_new_for_path'[0m
+  123 |     [0;34mreturn[0m adoptGRef(g_file_new_for_path(path.utf8()));[0m
+      | [0;1;32m                     ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:126:29: [0m[0;1;31merror: [0m[1munknown type name 'GValue'[0m
+  126 | [0;34minline[0m [0;34mvoid[0m gValueSetString(GValue* value, UTF8CStringView string)[0m
+      | [0;1;32m                            ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:131:8: [0m[0;1;31merror: [0m[1munknown type name 'GVariant'[0m
+  131 | [0;34minline[0m GVariant* gVariantNewString(UTF8CStringView string)[0m
+      | [0;1;32m       ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:133:12: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_variant_new_string'[0m
+  133 |     [0;34mreturn[0m g_variant_new_string(string.utf8());[0m
+      | [0;1;32m           ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:136:8: [0m[0;1;31merror: [0m[1munknown type name 'gboolean'[0m
+  136 | [0;34minline[0m gboolean gDBusConnectionEmitSignal(GDBusConnection* connection, [0;34mconst[0m [0;34mchar[0m* destinationBusName, UTF8CStringView objectPath, [0;34mconst[0m [0;34mchar[0m* interfaceName, [0;34mconst[0m [0;34mchar[0m* signalName, GVariant* parameters, GError** error)[0m
+      | [0;1;32m       ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:136:43: [0m[0;1;31merror: [0m[1munknown type name 'GDBusConnection'[0m
+  136 | [0;34minline[0m gboolean gDBusConnectionEmitSignal(GDBusConnection* connection, [0;34mconst[0m [0;34mchar[0m* destinationBusName, UTF8CStringView objectPath, [0;34mconst[0m [0;34mchar[0m* interfaceName, [0;34mconst[0m [0;34mchar[0m* signalName, GVariant* parameters, GError** error)[0m
+      | [0;1;32m                                          ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:136:183: [0m[0;1;31merror: [0m[1munknown type name 'GVariant'[0m
+  136 | [0;34minline[0m gboolean gDBusConnectionEmitSignal(GDBusConnection* connection, [0;34mconst[0m [0;34mchar[0m* destinationBusName, UTF8CStringView objectPath, [0;34mconst[0m [0;34mchar[0m* interfaceName, [0;34mconst[0m [0;34mchar[0m* signalName, GVariant* parameters, GError** error)[0m
+      | [0;1;32m                                                                                                                                                                                      ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:136:205: [0m[0;1;31merror: [0m[1munknown type name 'GError'[0m
+  136 | [0;34minline[0m gboolean gDBusConnectionEmitSignal(GDBusConnection* connection, [0;34mconst[0m [0;34mchar[0m* destinationBusName, UTF8CStringView objectPath, [0;34mconst[0m [0;34mchar[0m* interfaceName, [0;34mconst[0m [0;34mchar[0m* signalName, GVariant* parameters, GError** error)[0m
+      | [0;1;32m                                                                                                                                                                                                            ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:142:1: [0m[0;1;31merror: [0m[1munknown type name 'GVariant'[0m
+  142 | GVariant* gVariantNew([0;34mconst[0m [0;34mchar[0m* format, Arguments&&... arguments)[0m
+      | [0;1;32m^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:148:25: [0m[0;1;31merror: [0m[1munknown type name 'GVariantBuilder'[0m
+  148 | [0;34mvoid[0m gVariantBuilderAdd(GVariantBuilder* builder, [0;34mconst[0m [0;34mchar[0m* format, Arguments&&... arguments)[0m
+      | [0;1;32m                        ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:154:18: [0m[0;1;31merror: [0m[1munknown type name 'gpointer'[0m
+  154 | [0;34mvoid[0m gSignalEmit(gpointer instance, guint signalID, GQuark detail, Arguments&&... arguments)[0m
+      | [0;1;32m                 ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:154:37: [0m[0;1;31merror: [0m[1munknown type name 'guint'[0m
+  154 | [0;34mvoid[0m gSignalEmit(gpointer instance, guint signalID, GQuark detail, Arguments&&... arguments)[0m
+      | [0;1;32m                                    ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:154:53: [0m[0;1;31merror: [0m[1munknown type name 'GQuark'[0m
+  154 | [0;34mvoid[0m gSignalEmit(gpointer instance, guint signalID, GQuark detail, Arguments&&... arguments)[0m
+      | [0;1;32m                                                    ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:161:1: [0m[0;1;31merror: [0m[1munknown type name 'gpointer'[0m
+  161 | gpointer gObjectNew(GType type, [0;34mconst[0m [0;34mchar[0m* firstPropertyName, Arguments&&... arguments)[0m
+      | [0;1;32m^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/GLibExtras.h:161:21: [0m[0;1;31merror: [0m[1munknown type name 'GType'[0m
+  161 | gpointer gObjectNew(GType type, [0;34mconst[0m [0;34mchar[0m* firstPropertyName, Arguments&&... arguments)[0m
+      | [0;1;32m                    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:73:95: [0m[0;1;31merror: [0m[1munknown type name 'gpointer'[0m
+   73 |     g_signal_connect(m_wpeView.get(), [0;32m"buffer-rendered"[0m, G_CALLBACK(+[](WPEView*, WPEBuffer*, gpointer userData) {[0m
+      | [0;1;32m                                                                                              ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:73:58: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'G_CALLBACK'[0m
+   73 |     g_signal_connect(m_wpeView.get(), [0;32m"buffer-rendered"[0m, G_CALLBACK(+[](WPEView*, WPEBuffer*, gpointer userData) {[0m
+      | [0;1;32m                                                         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:77:102: [0m[0;1;31merror: [0m[1munknown type name 'gpointer'[0m
+   77 |     g_signal_connect(m_wpeView.get(), [0;32m"buffer-released"[0m, G_CALLBACK(+[](WPEView*, WPEBuffer* buffer, gpointer userData) {[0m
+      | [0;1;32m                                                                                                     ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:77:58: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'G_CALLBACK'[0m
+   77 |     g_signal_connect(m_wpeView.get(), [0;32m"buffer-released"[0m, G_CALLBACK(+[](WPEView*, WPEBuffer* buffer, gpointer userData) {[0m
+      | [0;1;32m                                                         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:81:89: [0m[0;1;31merror: [0m[1munknown type name 'GParamSpec'[0m
+   81 |     g_signal_connect(m_wpeView.get(), [0;32m"notify::toplevel"[0m, G_CALLBACK(+[](WPEView* view, GParamSpec*, gpointer userData) {[0m
+      | [0;1;32m                                                                                        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:81:102: [0m[0;1;31merror: [0m[1munknown type name 'gpointer'[0m
+   81 |     g_signal_connect(m_wpeView.get(), [0;32m"notify::toplevel"[0m, G_CALLBACK(+[](WPEView* view, GParamSpec*, gpointer userData) {[0m
+      | [0;1;32m                                                                                                     ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:81:59: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'G_CALLBACK'[0m
+   81 |     g_signal_connect(m_wpeView.get(), [0;32m"notify::toplevel"[0m, G_CALLBACK(+[](WPEView* view, GParamSpec*, gpointer userData) {[0m
+      | [0;1;32m                                                          ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:93:5: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_signal_handlers_disconnect_by_data'[0m
+   93 |     g_signal_handlers_disconnect_by_data(m_wpeView.get(), [0;34mthis[0m);[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:115:45: [0m[0;1;31merror: [0m[1mno matching member function for call to 'addMessageReceiver'[0m
+  115 |         protect(*m_legacyMainFrameProcess)->addMessageReceiver(Messages::AcceleratedBackingStore::messageReceiverName(), m_surfaceID, *[0;34mthis[0m);[0m
+      | [0;1;32m        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/AuxiliaryProcessProxy.h:170:10: [0m[0;1;36mnote: [0mcandidate function not viable: no known conversion from 'WebKit::AcceleratedBackingStore' to 'IPC::MessageReceiver &' for 3rd argument[0m
+  170 |     [0;34mvoid[0m addMessageReceiver(IPC::ReceiverName, uint64_t destinationID, IPC::MessageReceiver&);[0m
+      | [0;1;32m         ^                                                             ~~~~~~~~~~~~~~~~~~~~~
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/AuxiliaryProcessProxy.h:174:10: [0m[0;1;36mnote: [0mcandidate function not viable: no known conversion from 'uint64_t' (aka 'unsigned long') to 'const ObjectIdentifierGenericBase' for 2nd argument[0m
+  174 |     [0;34mvoid[0m addMessageReceiver(IPC::ReceiverName messageReceiverName, [0;34mconst[0m ObjectIdentifierGenericBase& destinationID, IPC::MessageReceiver& receiver)[0m
+      | [0;1;32m         ^                                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/AuxiliaryProcessProxy.h:169:10: [0m[0;1;36mnote: [0mcandidate function not viable: requires 2 arguments, but 3 were provided[0m
+  169 |     [0;34mvoid[0m addMessageReceiver(IPC::ReceiverName, IPC::MessageReceiver&);[0m
+      | [0;1;32m         ^                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:136:5: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_view_buffers_changed'[0m
+  136 |     wpe_view_buffers_changed(m_wpeView.get(), buffersSpan.data(), buffersSpan.size());[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:144:5: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'[0m
+  144 |     GRefPtr<WPEBuffer> buffer = adoptGRef(WPE_BUFFER(wpe_buffer_dma_buf_new(wpe_view_get_display(m_wpeView.get()), dmaBufAttributes.size.width(), dmaBufAttributes.size.height(), dmaBufAttributes.fourcc.value, dmaBufAttributes.fds.size(), fileDescriptors.mutableSpan().data(), dmaBufAttributes.offsets.mutableSpan().data(), dmaBufAttributes.strides.mutableSpan().data(), dmaBufAttributes.modifier)));[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:144:77: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_view_get_display'[0m
+  144 |     GRefPtr<WPEBuffer> buffer = adoptGRef(WPE_BUFFER(wpe_buffer_dma_buf_new(wpe_view_get_display(m_wpeView.get()), dmaBufAttributes.size.width(), dmaBufAttributes.size.height(), dmaBufAttributes.fourcc.value, dmaBufAttributes.fds.size(), fileDescriptors.mutableSpan().data(), dmaBufAttributes.offsets.mutableSpan().data(), dmaBufAttributes.strides.mutableSpan().data(), dmaBufAttributes.modifier)));[0m
+      | [0;1;32m                                                                            ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:145:73: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GUINT_TO_POINTER'[0m
+  145 |     g_object_set_data(G_OBJECT(buffer.get()), [0;32m"wk-buffer-format-usage"[0m, GUINT_TO_POINTER(usage));[0m
+      | [0;1;32m                                                                        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:161:13: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GBytes'[0m
+  161 |     GRefPtr<GBytes> bytes = adoptGRef(g_bytes_new_with_free_func(data.data(), data.size(), [](gpointer userData) {[0m
+      | [0;1;32m            ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:161:95: [0m[0;1;31merror: [0m[1munknown type name 'gpointer'[0m
+  161 |     GRefPtr<GBytes> bytes = adoptGRef(g_bytes_new_with_free_func(data.data(), data.size(), [](gpointer userData) {[0m
+      | [0;1;32m                                                                                              ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:161:39: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_bytes_new_with_free_func'[0m
+  161 |     GRefPtr<GBytes> bytes = adoptGRef(g_bytes_new_with_free_func(data.data(), data.size(), [](gpointer userData) {[0m
+      | [0;1;32m                                      ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:165:5: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'[0m
+  165 |     GRefPtr<WPEBuffer> buffer = adoptGRef(WPE_BUFFER(wpe_buffer_shm_new(wpe_view_get_display(m_wpeView.get()), size.width(), size.height(), WPE_PIXEL_FORMAT_ARGB8888, bytes.get(), stride)));[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:165:73: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_view_get_display'[0m
+  165 |     GRefPtr<WPEBuffer> buffer = adoptGRef(WPE_BUFFER(wpe_buffer_shm_new(wpe_view_get_display(m_wpeView.get()), size.width(), size.height(), WPE_PIXEL_FORMAT_ARGB8888, bytes.get(), stride)));[0m
+      | [0;1;32m                                                                        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:165:141: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_PIXEL_FORMAT_ARGB8888'[0m
+  165 |     GRefPtr<WPEBuffer> buffer = adoptGRef(WPE_BUFFER(wpe_buffer_shm_new(wpe_view_get_display(m_wpeView.get()), size.width(), size.height(), WPE_PIXEL_FORMAT_ARGB8888, bytes.get(), stride)));[0m
+      | [0;1;32m                                                                                                                                            ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:204:39: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_view_get_display'[0m
+  204 |     [0;34mif[0m (wpe_display_use_explicit_sync(wpe_view_get_display(m_wpeView.get()))) {[0m
+      | [0;1;32m                                      ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:205:9: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_buffer_set_rendering_fence'[0m
+  205 |         wpe_buffer_set_rendering_fence(m_pendingBuffer.get(), renderingFenceFD.release());[0m
+      | [0;1;32m        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:211:73: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'[0m
+  211 | [0;34mstatic[0m std::expected<SkImageInfo, String> getImageInfoFromBuffer([0;34mconst[0m  GRefPtr<WPEBuffer>& buffer)[0m
+      | [0;1;32m                                                                        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:231:74: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'[0m
+  231 | [0;34mstatic[0m std::expected<Ref<ViewSnapshot>, String> saveBufferSnapshot([0;34mconst[0m GRefPtr<WPEBuffer>& buffer, std::optional<WebCore::IntRect>&& clipRect)[0m
+      | [0;1;32m                                                                         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:233:19: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GError'[0m
+  233 |     GUniqueOutPtr<GError> error;[0m
+      | [0;1;32m                  ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:234:5: [0m[0;1;31merror: [0m[1munknown type name 'GBytes'[0m
+  234 |     GBytes* pixels = wpe_buffer_import_to_pixels(buffer.get(), &error.outPtr());[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:241:5: [0m[0;1;31merror: [0m[1munknown type name 'GRefPtr'[0m
+  241 |     GRefPtr bytes = gBytesNew(span(pixels));[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:259:35: [0m[0;1;31merror: [0m[1munknown type name 'GBytes'[0m
+  259 |         g_bytes_unref([0;34mstatic_cast[0m<GBytes*>(context));[0m
+      | [0;1;32m                                  ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:259:9: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_bytes_unref'[0m
+  259 |         g_bytes_unref([0;34mstatic_cast[0m<GBytes*>(context));[0m
+      | [0;1;32m        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:278:10: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_view_get_toplevel'[0m
+  278 |     [0;34mif[0m (!wpe_view_get_toplevel(m_wpeView.get()))[0m
+      | [0;1;32m         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:283:54: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPERectangle'[0m
+  283 |     [0;34mstatic_assert[0m([0;34msizeof[0m(WebCore::IntRect) == [0;34msizeof[0m(WPERectangle));[0m
+      | [0;1;32m                                                     ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:286:82: [0m[0;1;31merror: [0m[1munknown type name 'WPERectangle'[0m
+  286 |     [0;34mconst[0m [0;34mauto[0m* rects = !m_pendingDamageRects.isEmpty() ? [0;34mreinterpret_cast[0m<[0;34mconst[0m WPERectangle*>(m_pendingDamageRects.span().data()) : [0;32mnullptr[0m;[0m
+      | [0;1;32m                                                                                 ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:288:19: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GError'[0m
+  288 |     GUniqueOutPtr<GError> error;[0m
+      | [0;1;32m                  ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:311:50: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_buffer_take_release_fence'[0m
+  311 |         [0;34mauto[0m releaseFence = UnixFileDescriptor { wpe_buffer_take_release_fence(buffer), UnixFileDescriptor::Adopt };[0m
+      | [0;1;32m                                                 ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:329:10: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_view_get_toplevel'[0m
+  329 |     [0;34mif[0m (!wpe_view_get_toplevel(m_wpeView.get()))[0m
+      | [0;1;32m         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:345:9: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_IS_BUFFER_DMA_BUF'[0m
+  345 |     [0;34mif[0m (WPE_IS_BUFFER_DMA_BUF(buffer)) {[0m
+      | [0;1;32m        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:346:24: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_BUFFER_DMA_BUF'[0m
+  346 |         [0;34mauto[0m* dmabuf = WPE_BUFFER_DMA_BUF(buffer);[0m
+      | [0;1;32m                       ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:350:105: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'G_OBJECT'[0m
+  350 |         description.usage = [0;34mstatic_cast[0m<RendererBufferFormat::Usage>(GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(buffer), [0;32m"wk-buffer-format-usage"[0m)));[0m
+      | [0;1;32m                                                                                                        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:351:16: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_IS_BUFFER_SHM'[0m
+  351 |     } [0;34melse[0m [0;34mif[0m (WPE_IS_BUFFER_SHM(buffer)) {[0m
+      | [0;1;32m               ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:353:43: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_BUFFER_SHM'[0m
+  353 |         [0;34mswitch[0m (wpe_buffer_shm_get_format(WPE_BUFFER_SHM(buffer))) {[0m
+      | [0;1;32m                                          ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:354:14: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_PIXEL_FORMAT_ARGB8888'[0m
+  354 |         [0;34mcase[0m WPE_PIXEL_FORMAT_ARGB8888:[0m
+      | [0;1;32m             ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:27:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.h:30:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/Platform/IPC/MessageReceiver.h:28:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/AbstractRefCountedAndCanMakeWeakPtr.h:29:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/CanMakeWeakPtr.h:29:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/CompactRefPtrTuple.h:31:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:26:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Ref.h:65:16: [0m[0;1;31merror: [0m[1mmember access into incomplete type '_WPEView'[0m
+   65 |             ptr->ref();[0m
+      | [0;1;32m               ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:96:58: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::DefaultRefDerefTraits<_WPEView>::refIfNotNull' requested here[0m
+   96 |     ALWAYS_INLINE RefPtr(T* ptr) : m_ptr(RefDerefTraits::refIfNotNull(ptr)) { }[0m
+      | [0;1;32m                                                         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:66:7: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::RefPtr<_WPEView>::RefPtr' requested here[0m
+   66 |     , m_wpeView(view)[0m
+      | [0;1;32m      ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.h:43:16: [0m[0;1;36mnote: [0mforward declaration of '_WPEView'[0m
+   43 | [0;34mtypedef[0m [0;34mstruct[0m _WPEView WPEView;[0m
+      | [0;1;32m               ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:27:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.h:30:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/Platform/IPC/MessageReceiver.h:28:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/AbstractRefCountedAndCanMakeWeakPtr.h:29:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/CanMakeWeakPtr.h:29:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/CompactRefPtrTuple.h:31:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:26:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Ref.h:78:16: [0m[0;1;31merror: [0m[1mmember access into incomplete type '_WPEView'[0m
+   78 |             ptr->deref();[0m
+      | [0;1;32m               ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:119:73: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::DefaultRefDerefTraits<_WPEView>::derefIfNotNull' requested here[0m
+  119 |     ALWAYS_INLINE ~RefPtr() { SUPPRESS_FORWARD_DECL_ARG RefDerefTraits::derefIfNotNull(PtrTraits::exchange(m_ptr, [0;32mnullptr[0m)); }[0m
+      | [0;1;32m                                                                        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:64:26: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::RefPtr<_WPEView>::~RefPtr' requested here[0m
+   64 | AcceleratedBackingStore::AcceleratedBackingStore(WebPageProxy& webPage, WPEView* view)[0m
+      | [0;1;32m                         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.h:43:16: [0m[0;1;36mnote: [0mforward declaration of '_WPEView'[0m
+   43 | [0;34mtypedef[0m [0;34mstruct[0m _WPEView WPEView;[0m
+      | [0;1;32m               ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:27:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.h:30:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/Platform/IPC/MessageReceiver.h:28:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/AbstractRefCountedAndCanMakeWeakPtr.h:29:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/CanMakeWeakPtr.h:29:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/CompactRefPtrTuple.h:31:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:26:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Ref.h:78:16: [0m[0;1;31merror: [0m[1mmember access into incomplete type '_WPEBuffer'[0m
+   78 |             ptr->deref();[0m
+      | [0;1;32m               ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:119:73: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::DefaultRefDerefTraits<_WPEBuffer>::derefIfNotNull' requested here[0m
+  119 |     ALWAYS_INLINE ~RefPtr() { SUPPRESS_FORWARD_DECL_ARG RefDerefTraits::derefIfNotNull(PtrTraits::exchange(m_ptr, [0;32mnullptr[0m)); }[0m
+      | [0;1;32m                                                                        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp:64:26: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::RefPtr<_WPEBuffer>::~RefPtr' requested here[0m
+   64 | AcceleratedBackingStore::AcceleratedBackingStore(WebPageProxy& webPage, WPEView* view)[0m
+      | [0;1;32m                         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.h:42:16: [0m[0;1;36mnote: [0mforward declaration of '_WPEBuffer'[0m
+   42 | [0;34mtypedef[0m [0;34mstruct[0m _WPEBuffer WPEBuffer;[0m
+      | [0;1;32m               ^
+[0m128 errors generated.

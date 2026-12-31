@@ -1,0 +1,9 @@
+{"experiment":"E4","status":"works","clone":"NextBSD/wave-curl","branch":"wave-curl",
+ "patch":"e4-webkit-wkapi.patch","patch_lines":12,
+ "exports":{"WK":1661,"JS":167,"webkit_":965,"total_T":3239,"total_T_main_sdk":1410},
+ "c_api_page":"didFinishNavigation + title + evaluateJavaScript ok",
+ "gobject_page_same_process":"load-finished ok",
+ "bridge":"webkit_web_view_get_wk_page ok (WKPageCopyActiveURL, WKPageGetEstimatedProgress)",
+ "header_gaps":["C headers not installed in SDK","needs -DBUILDING_WPE__","needs stdbool.h in C","wpe/WKView.h uses ENABLE()/USE()","WKSerializedScriptValue.h not forwarded"],
+ "header_fix_estimate_days":0.5,
+ "plan":"G6.1 gradual move feasible"}

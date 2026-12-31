@@ -1,0 +1,236 @@
+diff --git a/Source/WTF/wtf/PlatformUse.h b/Source/WTF/wtf/PlatformUse.h
+index 3ac1f0350d..9c484b3e9e 100644
+--- a/Source/WTF/wtf/PlatformUse.h
++++ b/Source/WTF/wtf/PlatformUse.h
+@@ -66,7 +66,7 @@
+ #define USE_CORE_IMAGE 1
+ #endif
+ 
+-#if PLATFORM(GTK) || PLATFORM(WPE)
++#if (PLATFORM(GTK) || PLATFORM(WPE)) && !defined(USE_GLIB)
+ #define USE_GLIB 1
+ #endif
+ 
+@@ -79,7 +79,7 @@
+ #define USE_FONT_VARIANT_VIA_FEATURES 1
+ #endif
+ 
+-#if PLATFORM(GTK) || PLATFORM(WPE)
++#if (PLATFORM(GTK) || PLATFORM(WPE)) && !defined(USE_SOUP) && !USE(CURL)
+ #define USE_SOUP 1
+ #endif
+ 
+diff --git a/Source/WebCore/accessibility/AXCoreObject.h b/Source/WebCore/accessibility/AXCoreObject.h
+index e29ed4538e..8ae08e52ad 100644
+--- a/Source/WebCore/accessibility/AXCoreObject.h
++++ b/Source/WebCore/accessibility/AXCoreObject.h
+@@ -82,7 +82,7 @@ class AccessibilityObjectAtspi;
+ 
+ typedef WebCore::AccessibilityObjectAtspi AccessibilityObjectWrapper;
+ 
+-#elif PLATFORM(PLAYSTATION) || PLATFORM(HAIKU)
++#elif PLATFORM(PLAYSTATION) || PLATFORM(HAIKU) || (PLATFORM(WPE) && !USE(ATSPI))
+ class AccessibilityObjectWrapper : public RefCounted<AccessibilityObjectWrapper> { };
+ #else
+ class AccessibilityObjectWrapper;
+@@ -1536,7 +1536,7 @@ private:
+     RetainPtr<WebAccessibilityObjectWrapper> m_wrapper;
+ #elif PLATFORM(WIN)
+     COMPtr<AccessibilityObjectWrapper> m_wrapper;
+-#elif PLATFORM(PLAYSTATION) || PLATFORM(HAIKU)
++#elif PLATFORM(PLAYSTATION) || PLATFORM(HAIKU) || (PLATFORM(WPE) && !USE(ATSPI))
+     RefPtr<AccessibilityObjectWrapper> m_wrapper;
+ #elif USE(ATSPI)
+     RefPtr<AccessibilityObjectAtspi> m_wrapper;
+diff --git a/Source/WebKit/Platform/IPC/ArgumentCoders.h b/Source/WebKit/Platform/IPC/ArgumentCoders.h
+index 7a168e8626..1fb663c929 100644
+--- a/Source/WebKit/Platform/IPC/ArgumentCoders.h
++++ b/Source/WebKit/Platform/IPC/ArgumentCoders.h
+@@ -50,6 +50,8 @@
+ #endif
+ #if USE(GLIB)
+ #include "ArgumentCodersGLib.h"
++#endif
++#if PLATFORM(GTK) || PLATFORM(WPE)
+ #include "RendererBufferFormat.h"
+ #endif
+ #if USE(UNIX_DOMAIN_SOCKETS)
+diff --git a/Source/WebKit/Shared/NativeWebKeyboardEvent.h b/Source/WebKit/Shared/NativeWebKeyboardEvent.h
+index f5d41f9410..29852e21f3 100644
+--- a/Source/WebKit/Shared/NativeWebKeyboardEvent.h
++++ b/Source/WebKit/Shared/NativeWebKeyboardEvent.h
+@@ -80,6 +80,9 @@ public:
+     enum class HandledByInputMethod : bool { No, Yes };
+     static Ref<NativeWebKeyboardEvent> create(::WebEvent *, HandledByInputMethod);
+ #elif PLATFORM(WPE)
++#if USE(GNUSTEP_BACKEND)
++    static Ref<NativeWebKeyboardEvent> create(WebKeyboardEventInit&& init) { return adoptRef(*new NativeWebKeyboardEvent(WTF::move(init))); }
++#endif
+ #if USE(LIBWPE)
+     enum class HandledByInputMethod : bool { No, Yes };
+     static Ref<NativeWebKeyboardEvent> create(struct wpe_input_keyboard_event*, const String&, bool isAutoRepeat, HandledByInputMethod, std::optional<Vector<WebCore::CompositionUnderline>>&&, std::optional<EditingRange>&&);
+diff --git a/Source/WebKit/Shared/NativeWebMouseEvent.h b/Source/WebKit/Shared/NativeWebMouseEvent.h
+index 60d9e616ce..8e04b0a3bc 100644
+--- a/Source/WebKit/Shared/NativeWebMouseEvent.h
++++ b/Source/WebKit/Shared/NativeWebMouseEvent.h
+@@ -80,6 +80,9 @@ public:
+     static Ref<NativeWebMouseEvent> create(WebEventType, WebMouseEventButton, unsigned short buttons, const WebCore::DoublePoint& position, const WebCore::DoublePoint& globalPosition, float deltaX, float deltaY, float deltaZ, int clickCount, OptionSet<WebEventModifier>, MonotonicTime timestamp, double force, GestureWasCancelled, const String& pointerType);
+     static Ref<NativeWebMouseEvent> create(const NativeWebMouseEvent&, const WebCore::DoublePoint& position, const WebCore::DoublePoint& globalPosition, float deltaX, float deltaY, float deltaZ);
+ #elif PLATFORM(WPE)
++#if USE(GNUSTEP_BACKEND)
++    static Ref<NativeWebMouseEvent> create(WebMouseEventInit&& init) { return adoptRef(*new NativeWebMouseEvent(WTF::move(init))); }
++#endif
+ #if USE(LIBWPE)
+     static Ref<NativeWebMouseEvent> create(struct wpe_input_pointer_event*, float deviceScaleFactor, WebMouseEventSyntheticClickType = WebMouseEventSyntheticClickType::NoTap);
+ #endif
+diff --git a/Source/WebKit/Shared/NativeWebTouchEvent.h b/Source/WebKit/Shared/NativeWebTouchEvent.h
+index c47777d4ed..6ec08c885b 100644
+--- a/Source/WebKit/Shared/NativeWebTouchEvent.h
++++ b/Source/WebKit/Shared/NativeWebTouchEvent.h
+@@ -42,7 +42,7 @@
+ #include <wpe/wpe.h>
+ #endif
+ 
+-#if PLATFORM(WPE) && ENABLE(WPE_PLATFORM)
++#if PLATFORM(WPE) && ENABLE(WPE_PLATFORM) && USE(GLIB)
+ #include <wpe/GRefPtrWPE.h>
+ typedef struct _WPEEvent WPEEvent;
+ #endif
+@@ -74,7 +74,7 @@ public:
+     static Ref<NativeWebTouchEvent> create(struct wpe_input_touch_event*, float deviceScaleFactor);
+     const struct wpe_input_touch_event_raw* nativeFallbackTouchPoint() const { return &m_fallbackTouchPoint; }
+ #endif
+-#if ENABLE(WPE_PLATFORM)
++#if ENABLE(WPE_PLATFORM) && USE(GLIB)
+     static Ref<NativeWebTouchEvent> create(WPEEvent*, Vector<WebPlatformTouchPoint>&&);
+     WPEEvent* nativeEvent() const { return m_nativeEvent.get(); }
+ #endif
+@@ -105,7 +105,7 @@ private:
+ 
+     struct wpe_input_touch_event_raw m_fallbackTouchPoint;
+ #endif
+-#if ENABLE(WPE_PLATFORM)
++#if ENABLE(WPE_PLATFORM) && USE(GLIB)
+     NativeWebTouchEvent(WebTouchEventInit&&, WPEEvent*);
+ 
+     GRefPtr<WPEEvent> m_nativeEvent;
+diff --git a/Source/WebKit/Shared/NativeWebWheelEvent.h b/Source/WebKit/Shared/NativeWebWheelEvent.h
+index 386de2bfc8..91baa567eb 100644
+--- a/Source/WebKit/Shared/NativeWebWheelEvent.h
++++ b/Source/WebKit/Shared/NativeWebWheelEvent.h
+@@ -67,6 +67,9 @@ public:
+     static Ref<NativeWebWheelEvent> create(const NativeWebWheelEvent&);
+     static Ref<NativeWebWheelEvent> create(GdkEvent*, const WebCore::IntPoint& position, const WebCore::IntPoint& globalPosition, const WebCore::FloatSize& delta, const WebCore::FloatSize& wheelTicks, WebWheelEvent::Phase, WebWheelEvent::Phase momentumPhase, bool hasPreciseDeltas = false);
+ #elif PLATFORM(WPE)
++#if USE(GNUSTEP_BACKEND)
++    static Ref<NativeWebWheelEvent> create(WebWheelEventInit&& init) { return adoptRef(*new NativeWebWheelEvent(WTF::move(init))); }
++#endif
+ #if USE(LIBWPE)
+     static Ref<NativeWebWheelEvent> create(struct wpe_input_axis_event*, float deviceScaleFactor, WebWheelEvent::Phase, WebWheelEvent::Phase momentumPhase);
+ #endif
+diff --git a/Source/WebKit/Shared/wpe/WebKeyboardEventWPE.cpp b/Source/WebKit/Shared/wpe/WebKeyboardEventWPE.cpp
+index a9005c273e..93137842f2 100644
+--- a/Source/WebKit/Shared/wpe/WebKeyboardEventWPE.cpp
++++ b/Source/WebKit/Shared/wpe/WebKeyboardEventWPE.cpp
+@@ -29,7 +29,12 @@
+ #if ENABLE(WPE_PLATFORM)
+ 
+ #include <WebCore/WindowsKeyboardCodes.h>
++#if USE(GLIB)
+ #include <wpe/wpe-platform.h>
++#else
++#include "../../WPEPlatform/wpe/WPEKeysyms.h"
++extern "C" uint32_t wpe_keyval_to_unicode(unsigned);
++#endif
+ #include <wtf/HexNumber.h>
+ #include <wtf/text/MakeString.h>
+ #include <wtf/text/StringBuilder.h>
+diff --git a/Source/WebKit/UIProcess/Inspector/WebInspectorUIProxy.h b/Source/WebKit/UIProcess/Inspector/WebInspectorUIProxy.h
+index b6411afd3f..6e448aade9 100644
+--- a/Source/WebKit/UIProcess/Inspector/WebInspectorUIProxy.h
++++ b/Source/WebKit/UIProcess/Inspector/WebInspectorUIProxy.h
+@@ -65,7 +65,7 @@ OBJC_CLASS WKInspectorViewController;
+ #include "WebView.h"
+ #elif PLATFORM(GTK)
+ #include <wtf/glib/GWeakPtr.h>
+-#elif PLATFORM(WPE)
++#elif PLATFORM(WPE) && USE(GLIB)
+ #include "WPEWebView.h"
+ #include <wtf/glib/GRefPtr.h>
+ typedef struct _WPEToplevel WPEToplevel;
+@@ -375,7 +375,7 @@ private:
+     GWeakPtr<GtkWidget> m_inspectorWindow;
+     GtkWidget* m_headerBar { nullptr };
+     String m_inspectedURLString;
+-#elif PLATFORM(WPE)
++#elif PLATFORM(WPE) && USE(GLIB)
+     RefPtr<WKWPE::View> m_inspectorView;
+     GRefPtr<WPEToplevel> m_inspectorWindow;
+ #elif PLATFORM(WIN)
+diff --git a/Source/WebKit/UIProcess/WebPageProxy.cpp b/Source/WebKit/UIProcess/WebPageProxy.cpp
+index 1f070538a4..33eaa1bd0e 100644
+--- a/Source/WebKit/UIProcess/WebPageProxy.cpp
++++ b/Source/WebKit/UIProcess/WebPageProxy.cpp
+@@ -908,7 +908,7 @@ WebPageProxy::Internals::Internals(WebPageProxy& page, bool processInheritedFrom
+ #endif
+     , processInheritedFromOpener(processInheritedFromOpener)
+ {
+-#if PLATFORM(GTK) || PLATFORM(WPE)
++#if USE(GLIB_EVENT_LOOP)
+     // Give the events causing activity state changes more priority than the change timer.
+     activityStateChangeTimer.setPriority(RunLoopSourcePriority::RunLoopTimer + 1);
+ #endif
+diff --git a/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/ThreadedCompositor.cpp b/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/ThreadedCompositor.cpp
+index c36de67a07..549e37dbf9 100644
+--- a/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/ThreadedCompositor.cpp
++++ b/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/ThreadedCompositor.cpp
+@@ -100,7 +100,9 @@ ThreadedCompositor::ThreadedCompositor(WebPage& webPage, LayerTreeHost& layerTre
+ 
+     m_workQueue->dispatchSync([this] {
+         // Make sure rendering update is the highest priority task in worker loop.
++#if USE(GLIB_EVENT_LOOP)
+         m_renderTimer.setPriority(RunLoopSourcePriority::RunLoopTimer - 1);
++#endif
+ 
+         // GLNativeWindowType depends on the EGL implementation: reinterpret_cast works
+         // for pointers (only if they are 64-bit wide and not for other cases), and static_cast for
+diff --git a/Source/WebKit/WebProcess/WebProcess.cpp b/Source/WebKit/WebProcess/WebProcess.cpp
+index 7f0765b3cc..4e11d133e1 100644
+--- a/Source/WebKit/WebProcess/WebProcess.cpp
++++ b/Source/WebKit/WebProcess/WebProcess.cpp
+@@ -337,7 +337,8 @@ static void crashAfter10Seconds(IPC::Connection*)
+     static const auto watchdogDelay = 10_s;
+     WorkQueue::create("WebKit.WebProcess.WatchDogQueue"_s)->dispatchAfter(watchdogDelay, [] {
+         // We use g_error() here to cause a crash and allow debugging this unexpected late exit.
+-        g_error("WebProcess didn't exit as expected after the UI process connection was closed");
++        RELEASE_LOG_FAULT(Process, "WebProcess didn't exit as expected after the UI process connection was closed");
++        CRASH();
+     });
+ }
+ #endif
+diff --git a/Source/WebKit/WebProcess/glib/UserMediaCaptureManager.cpp b/Source/WebKit/WebProcess/glib/UserMediaCaptureManager.cpp
+index 93230db6ad..c03d27702c 100644
+--- a/Source/WebKit/WebProcess/glib/UserMediaCaptureManager.cpp
++++ b/Source/WebKit/WebProcess/glib/UserMediaCaptureManager.cpp
+@@ -26,7 +26,7 @@
+ #include "config.h"
+ #include "UserMediaCaptureManager.h"
+ 
+-#if USE(GLIB) && ENABLE(MEDIA_STREAM)
++#if (PLATFORM(GTK) || PLATFORM(WPE)) && ENABLE(MEDIA_STREAM)
+ 
+ #include "UserMediaCaptureManagerMessages.h"
+ #include "WebProcess.h"
+diff --git a/Source/WebKit/WebProcess/glib/UserMediaCaptureManager.h b/Source/WebKit/WebProcess/glib/UserMediaCaptureManager.h
+index c7e53bf36f..5dc3512553 100644
+--- a/Source/WebKit/WebProcess/glib/UserMediaCaptureManager.h
++++ b/Source/WebKit/WebProcess/glib/UserMediaCaptureManager.h
+@@ -25,7 +25,7 @@
+ 
+ #pragma once
+ 
+-#if USE(GLIB) && ENABLE(MEDIA_STREAM)
++#if (PLATFORM(GTK) || PLATFORM(WPE)) && ENABLE(MEDIA_STREAM)
+ 
+ #include "MessageReceiver.h"
+ #include "WebProcessSupplement.h"

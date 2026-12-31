@@ -1,0 +1,8 @@
+<!doctype html><title>ws</title><script>
+const u = new URLSearchParams(location.search).get('url') || 'ws://127.0.0.1:8766/';
+const w = new WebSocket(u); const msg = 'hello ' + Date.now();
+const t = setTimeout(() => document.title = 'FAIL ws timeout', 15000);
+w.onopen = () => w.send(msg);
+w.onmessage = e => { if (e.data == msg) { clearTimeout(t); document.title = 'DONE ws echo ' + u; w.close(); } };
+w.onerror = e => { clearTimeout(t); document.title = 'FAIL ws error ' + u; };
+</script>

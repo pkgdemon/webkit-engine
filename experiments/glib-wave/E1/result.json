@@ -1,0 +1,11 @@
+{"experiment":"E1","clone":"NextBSD/wave-noglib","branch":"wave-noglib","preset":"freebsd15-amd64-noglib",
+ "config":{"USE_GLIB":0,"USE_SOUP":0,"USE_CURL":1,"ENABLE_WPE_PLATFORM":1,"USE_LIBWPE":0},
+ "configure":"passed with stand-in targets",
+ "ninja_round1":{"edges":11245,"stopped_at":9689,"failed_edges":20,"errors":143},
+ "ninja_round4":{"edges":1647,"failed_edges":83,"errors":389},
+ "webcore_jsc_members":{"checked":573,"failing":144,"shared":115,"port":29,"shared_root_causes":["AXCoreObject.h m_wrapper (106)","RemoteInspector.h TargetListing (9)"]},
+ "webkit_units":{"checked":1417,"failing":229,"port":195,"shared":34},
+ "shared_root_cause_sites":14,
+ "census":{"c_build_13":{"hit_as_predicted":6,"not_built_in_config":6,"compiles":1},"missed_sites":8,"underrated":"AXCoreObject.h c-feature->c-build"},
+ "new_items":["sysroot /usr/local/include only via GLib cflags (G0.2)","AXCoreObject.h wrapper (G0.8)","remote inspector socket server required (G5.5)","InputMethodFilter/UserMessage retags (G0.4)","UserMediaCaptureManager out of WebProcess/glib","RunLoop::Timer::setPriority (G1.1)","GResource bundles (G5.1)","curl NetworkCacheData w/o GLib (G3.2)"],
+ "patch":"e1-webkit-noglib.patch"}

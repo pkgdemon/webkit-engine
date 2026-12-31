@@ -1,0 +1,15 @@
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/DisplayVBlankMonitor.cpp:39:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/DisplayVBlankMonitorWPE.h:40:39: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'; did you mean 'RefPtr'?[0m
+   40 |     DisplayVBlankMonitorWPE([0;34munsigned[0m, GRefPtr<WPEScreenSyncObserver>&&);[0m
+      | [0;1;32m                                      ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:439:12: [0m[0;1;36mnote: [0m'RefPtr' declared here[0m
+  439 | [0;34musing[0m WTF::RefPtr;[0m
+      | [0;1;32m           ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/DisplayVBlankMonitor.cpp:39:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/DisplayVBlankMonitorWPE.h:57:5: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'; did you mean 'RefPtr'?[0m
+   57 |     GRefPtr<WPEScreenSyncObserver> m_observer WTF_GUARDED_BY_LOCK(m_lock);[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:439:12: [0m[0;1;36mnote: [0m'RefPtr' declared here[0m
+  439 | [0;34musing[0m WTF::RefPtr;[0m
+      | [0;1;32m           ^
+[0m2 errors generated.

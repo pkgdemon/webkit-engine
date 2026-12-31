@@ -1,0 +1,17 @@
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/NativeWebTouchEventWPE.cpp:36:47: [0m[0;1;31merror: [0m[1mout-of-line definition of 'create' does not match any declaration in 'WebKit::NativeWebTouchEvent'[0m
+   36 | Ref<NativeWebTouchEvent> NativeWebTouchEvent::create(WPEEvent* event, Vector<WebPlatformTouchPoint>&& touchPoints)[0m
+      | [0;1;32m                                              ^~~~~~
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/NativeWebTouchEventWPE.cpp:38:26: [0m[0;1;31merror: [0m[1mno matching constructor for initialization of 'NativeWebTouchEvent'[0m
+   38 |     [0;34mreturn[0m adoptRef(*[0;34mnew[0m NativeWebTouchEvent(WebEventFactory::createWebTouchEvent(event, WTF::move(touchPoints)), event));[0m
+      | [0;1;32m                         ^                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/NativeWebTouchEvent.h:58:7: [0m[0;1;36mnote: [0mcandidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 2 were provided[0m
+   58 | [0;34mclass[0m NativeWebTouchEvent : [0;34mpublic[0m WebTouchEvent {[0m
+      | [0;1;32m      ^~~~~~~~~~~~~~~~~~~
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/NativeWebTouchEvent.h:58:7: [0m[0;1;36mnote: [0mcandidate constructor (the implicit default constructor) not viable: requires 0 arguments, but 2 were provided[0m
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/NativeWebTouchEventWPE.cpp:41:22: [0m[0;1;31merror: [0m[1mout-of-line definition of 'NativeWebTouchEvent' does not match any declaration in 'WebKit::NativeWebTouchEvent'[0m
+   41 | NativeWebTouchEvent::NativeWebTouchEvent(WebTouchEventInit&& init, WPEEvent* event)[0m
+      | [0;1;32m                     ^~~~~~~~~~~~~~~~~~~
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/NativeWebTouchEventWPE.cpp:43:7: [0m[0;1;31merror: [0m[1mmember initializer 'm_nativeEvent' does not name a non-static data member or base class[0m
+   43 |     , m_nativeEvent(event)[0m
+      | [0;1;32m      ^~~~~~~~~~~~~~~~~~~~
+[0m4 errors generated.

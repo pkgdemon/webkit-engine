@@ -1,0 +1,9 @@
+--- targets/freebsd15-amd64-nogst/cmake.options	2026-12-30 01:22:00.485158000 -0600
++++ targets/freebsd15-amd64-curl/cmake.options	2026-12-31 01:59:23.228898000 -0600
+@@ -84,3 +84,6 @@
+ -DLIB_INSTALL_DIR=/__webkit_engine__/Libraries
+ -DEXEC_INSTALL_DIR=/__webkit_engine__/Tools
+ -DLIBEXEC_INSTALL_DIR=/__webkit_engine__/Libraries/wpe-webkit-2.0
++
++# Experiment E2: WebKit curl network stack in place of libsoup (GLib on).
++-DUSE_CURL=ON

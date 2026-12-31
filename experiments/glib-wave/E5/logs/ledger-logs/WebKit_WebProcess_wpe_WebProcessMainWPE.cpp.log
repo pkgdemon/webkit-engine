@@ -1,0 +1,12 @@
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/WebProcess/wpe/WebProcessMainWPE.cpp:32:
+[1m/build/e5/poison/glib.h:1:2: [0m[0;1;31merror: [0m[1m"GLIB-POISON: <glib.h> included"[0m
+    1 | #error [0;32m"GLIB-POISON: <glib.h> included"[0m
+      | [0;1;32m ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/WebProcess/wpe/WebProcessMainWPE.cpp:80:9: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_set_prgname'; did you mean 'setprogname'?[0m
+   80 |         g_set_prgname([0;32m"WPEWebProcess"[0m);[0m
+      | [0;1;32m        ^~~~~~~~~~~~~
+[0m      | [0;32m        setprogname
+[0m[1m/build/webkit-engine/out/toolchains/freebsd15-amd64-nogst/3c30f5f11445-7cf0d453ce3e/sysroot/usr/include/stdlib.h:330:7: [0m[0;1;36mnote: [0m'setprogname' declared here[0m
+  330 | [0;34mvoid[0m     setprogname([0;34mconst[0m [0;34mchar[0m *);[0m
+      | [0;1;32m         ^
+[0m2 errors generated.

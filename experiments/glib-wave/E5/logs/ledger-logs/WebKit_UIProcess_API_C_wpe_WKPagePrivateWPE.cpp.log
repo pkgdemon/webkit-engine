@@ -1,0 +1,4 @@
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/API/C/wpe/WKPagePrivateWPE.cpp:53:10: [0m[0;1;31mfatal error: [0m[1m'wpe/GRefPtrWPE.h' file not found[0m
+   53 | #include <wpe/GRefPtrWPE.h>[0m
+      | [0;1;32m         ^~~~~~~~~~~~~~~~~~
+[0m1 error generated.

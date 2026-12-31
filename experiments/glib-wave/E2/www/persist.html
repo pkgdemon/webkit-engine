@@ -1,0 +1,3 @@
+<!doctype html><title>persist</title><script>
+fetch('/echocookie').then(r => r.text()).then(t => document.title = (t.includes('keep=1') ? 'DONE persisted: ' : 'FAIL not persisted: ') + t).catch(e => document.title = 'FAIL ' + e);
+</script>

@@ -1,0 +1,45 @@
+From bb134810323f4f8a1bded02f99a61e2154455f7e Mon Sep 17 00:00:00 2001
+From: wave <wave@localhost>
+Date: Thu, 31 Dec 2026 03:51:51 -0600
+Subject: [PATCH] E4: export WK*/JS* symbols, add webkit_web_view_get_wk_page
+ bridge (experiment)
+
+---
+ Source/WebKit/UIProcess/API/glib/WebKitWebView.cpp | 10 ++++++++++
+ Source/WebKit/webkitglib-symbols.map               |  2 ++
+ 2 files changed, 12 insertions(+)
+
+diff --git a/Source/WebKit/UIProcess/API/glib/WebKitWebView.cpp b/Source/WebKit/UIProcess/API/glib/WebKitWebView.cpp
+index 5927c37a17..c3f126a13d 100644
+--- a/Source/WebKit/UIProcess/API/glib/WebKitWebView.cpp
++++ b/Source/WebKit/UIProcess/API/glib/WebKitWebView.cpp
+@@ -6348,3 +6348,13 @@ void webkitWebViewLoadServiceWorker(WebKitWebView* webView, const URL& url, bool
+         completionHandler(success);
+     });
+ }
++
++// Experiment E4: the WK* C API objects behind the GObject API, so one process
++// can drive a page through both while the framework moves call by call.
++#include "WKAPICast.h"
++extern "C" WK_EXPORT WKPageRef webkit_web_view_get_wk_page(WebKitWebView*);
++WKPageRef webkit_web_view_get_wk_page(WebKitWebView* webView)
++{
++    g_return_val_if_fail(WEBKIT_IS_WEB_VIEW(webView), nullptr);
++    return toAPI(&getPage(webView));
++}
+diff --git a/Source/WebKit/webkitglib-symbols.map b/Source/WebKit/webkitglib-symbols.map
+index 5635d6689c..6affd263d1 100644
+--- a/Source/WebKit/webkitglib-symbols.map
++++ b/Source/WebKit/webkitglib-symbols.map
+@@ -3,6 +3,8 @@ global:
+   jsc_*;
+   webkit_*;
+   wpe_*;
++  WK*;
++  JS*;
+   extern "C++" {
+     "WebKit::GPUProcessMain(int, char**)";
+     "WebKit::NetworkProcessMain(int, char**)";
+-- 
+2.50.1
+

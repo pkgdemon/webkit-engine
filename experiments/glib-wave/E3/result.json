@@ -1,0 +1,38 @@
+{
+  "experiment": "E3",
+  "date": "2026-12-31",
+  "clone": "NextBSD/wave-reads at /build/wave/reads (snapshot NextBSD/build@wave-base)",
+  "prototype": {
+    "files": ["proto/EventPump.h", "proto/EventPump.cpp", "proto/test_pump.cpp", "proto/nest_nsrunloop.mm", "proto/GNUmakefile"],
+    "xps_path": "/build/wave/reads-tools/e3",
+    "lines": {"pump": 318, "tests": 295, "nsrunloop_demo": 133},
+    "unit_tests": "ALL OK 5/5 (after clamping EVFILT_TIMER data=0 to 1ns)",
+    "load_average_during_tests": 22,
+    "timer_30ms_fired_ms": 30.03,
+    "wakeup_latency_us": {"kqueue_median": 56, "condition_variable_median": 11.7},
+    "cross_thread_100k_tasks_ms": [56, 205],
+    "nsrunloop_nesting": {"result": "NEST OK 3/3", "timers": "20/20", "timer_lateness_median_ms": 0.04, "tasks": "200/200", "task_latency_median_us": 25, "empty_passes": "46-50 of ~317 (kqueue level-trigger recheck)", "unregistered_mode_silent": true},
+    "epoll_build": "compiles; linuxulator epoll differs on 2 readiness checks (emulation); verify on real Linux"
+  },
+  "findings": [
+    {"id": "runloopobserver", "severity": "blocker", "text": "WebCore RunLoopObserver is a no-op without CF/GLIB_EVENT_LOOP (RunLoopObserver.cpp:53-68); FrameRenderer.cpp:39,52-61 and ThreadedCompositor.cpp:88,496,517 depend on it; PlayStation forks LayerTreeHost to avoid it. Generic RunLoop needs ActivityObserver support (RunLoop.h:430-516 is GLib-free but guarded)."},
+    {"id": "no-generic-fd-watch", "text": "ConnectionUnix.cpp watches its socket only on PLATFORM(PLAYSTATION) (select thread, :338-356); other non-GLib builds read once (:359-362)."},
+    {"id": "unguarded-setPriority", "text": "ThreadedCompositor.cpp:103, WebPageProxy.cpp:913, DisplayVBlankMonitorThreaded.cpp:40 fail GLib-off."},
+    {"id": "child-reaping", "text": "GSubprocess reaped children; posix_spawn launcher must reap (EVFILT_PROC/pidfd)."},
+    {"id": "process-platform-files", "text": "WebProcessPoolGLib.cpp 407, WebProcessProxyGLib.cpp 102, WebPageProxyGLib.cpp 107, WebProcessGLib.cpp 351 have no replacement story; WebProcessGLib.cpp does not compile GLib-off (UserMessage/GObject includes)."},
+    {"id": "usermessage-ipc", "text": "WebPageProxy.messages.in:647-648, WebPageProxy.h:3656-3657, APIViewClient.h:28 need USE(GLIB) retag."},
+    {"id": "already-generic", "text": "MainThreadGeneric and WorkQueueGeneric already used on WPE (PlatformWPE.cmake:5-6); MemoryPressureHandlerUnix GLib-free; AuxiliaryProcessMain.h:84 already RunLoop::run(); ConnectionUnix compiles GLib-off as-is."}
+  ],
+  "plan_changes": [
+    {"story": "G1.1", "change": "holds", "size": "S", "lines": 30},
+    {"story": "G1.4", "change": "new", "title": "RunLoop activity observers on the generic loop (RunLoopObserver)", "size": "M", "lines": 150, "weeks": [1, 2]},
+    {"story": "G1.2", "change": "holds (design changes: RunLoop fd-watch API on kqueue/epoll, new ConnectionUnix generic branch)", "size": "M", "lines": "250 new + 90 shared"},
+    {"story": "G1.3", "change": "shrinks", "size": "S", "lines": "50 engine + 60 framework", "note": "watch the main loop's kqueue fd; no next-deadline query, no NSTimer"},
+    {"story": "G2.1", "change": "shrinks", "size": "S", "lines": 10},
+    {"story": "G2.2", "change": "shrinks; add reaping", "size": "S/M", "lines": [200, 250]},
+    {"story": "G2.3", "change": "holds"},
+    {"story": "G2.4", "change": "shrinks", "size": "S", "lines": 60},
+    {"story": "G2.5", "change": "new", "title": "gnustep process-platform files (WebProcessPool/WebProcessProxy/WebPageProxy/WebProcess)", "size": "M", "lines": 650},
+    {"story": "G6.7-engine", "change": "new", "title": "UserMessage IPC retag to USE(GLIB)", "size": "S", "lines": 20}
+  ]
+}

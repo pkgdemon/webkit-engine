@@ -1,0 +1,8 @@
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/WPEUtilities.cpp:30:
+[1m/build/e5/poison/wpe/wpe-platform.h:1:2: [0m[0;1;31merror: [0m[1m"GLIB-POISON: <wpe/wpe-platform.h> included"[0m
+    1 | #error [0;32m"GLIB-POISON: <wpe/wpe-platform.h> included"[0m
+      | [0;1;32m ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/WPEUtilities.cpp:38:32: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_TYPE_DISPLAY'[0m
+   38 |     [0;34mreturn[0m !!g_type_class_peek(WPE_TYPE_DISPLAY);[0m
+      | [0;1;32m                               ^
+[0m2 errors generated.

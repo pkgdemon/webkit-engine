@@ -1,0 +1,1834 @@
+[
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/headless/WPEDisplayHeadless.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/headless/WPEDisplayHeadless.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/headless/WPEToplevelHeadless.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/headless/WPEToplevelHeadless.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/headless/WPEViewHeadless.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/headless/WPEViewHeadless.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEBuffer.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEBuffer.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEBufferAndroid.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEBufferAndroid.h:35",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEBufferDMABuf.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEBufferDMABuf.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEBufferFormats.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEBufferFormats.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEBufferSHM.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEBufferSHM.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEClipboard.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEClipboard.h:33",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEColor.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEColor.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPECursorTheme.cpp",
+1,
+"Source/WTF/wtf/glib/GLibExtras.h:28",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEDRMDevice.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEDRMDevice.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEDisplay.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEDisplay.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEEGLError.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEEGLError.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEEvent.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEEvent.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEExtensions.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEDisplay.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEGamepad.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEGamepad.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEGamepadManager.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEGamepadManager.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEInputMethodContext.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEInputMethodContext.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEInputMethodContextNone.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEInputMethodContextNone.h:28",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEKeyUnicode.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEDefines.h:33",
+"'glib.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEKeymap.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEKeymap.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEKeymapXKB.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEKeymapXKB.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEGestureController.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEGestureController.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEGestureControllerImpl.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEGestureControllerImpl.h:28",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEGestureDetector.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEEvent.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPERectangle.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPERectangle.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEScreen.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEScreen.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEScreenSyncObserver.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEScreenSyncObserver.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPESettings.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPESettings.h:32",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEToplevel.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEToplevel.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEVersion.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEDefines.h:33",
+"'glib.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEView.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEView.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEViewAccessible.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEViewAccessible.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"DerivedSources",
+"DerivedSources/WPEPlatform/wpe/WPEEnumTypes.cpp",
+1,
+"DerivedSources/WPEPlatform/wpe/WPEEnumTypes.h:36",
+"'glib-object.h' file not found",
+true
+],
+[
+"WPEPlatform",
+"Source/WebKit/WPEPlatform/wpe/WPEScreenSyncObserverDRM.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEScreenSyncObserverDRM.h:28",
+"'glib-object.h' file not found",
+true
+],
+[
+"DerivedSources",
+"DerivedSources/WebKit/ModernMediaControlsGResourceBundle.c",
+1,
+"DerivedSources/WebKit/ModernMediaControlsGResourceBundle.c:1",
+"'gio/gio.h' file not found",
+true
+],
+[
+"DerivedSources",
+"DerivedSources/WebKit/WebKitResourcesGResourceBundle.c",
+1,
+"DerivedSources/WebKit/WebKitResourcesGResourceBundle.c:1",
+"'gio/gio.h' file not found",
+true
+],
+[
+"DerivedSources",
+"DerivedSources/WebKit/wpe/WebKitEnumTypes.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitEnumTypes.h:30",
+"'glib-object.h' file not found",
+true
+],
+[
+"DerivedSources",
+"DerivedSources/WebKit/wpe/WebKitWebProcessEnumTypes.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitWebProcessEnumTypes.h:30",
+"'glib-object.h' file not found",
+true
+],
+[
+"DerivedSources",
+"DerivedSources/WebKit/PdfJSGResourceBundle.c",
+1,
+"DerivedSources/WebKit/PdfJSGResourceBundle.c:1",
+"'gio/gio.h' file not found",
+true
+],
+[
+"DerivedSources",
+"DerivedSources/WebKit/PdfJSGResourceBundleExtras.c",
+1,
+"DerivedSources/WebKit/PdfJSGResourceBundleExtras.c:1",
+"'gio/gio.h' file not found",
+true
+],
+[
+"DerivedSources",
+"DerivedSources/WebKit/GeneratedSerializersShared.cpp",
+23,
+"Source/WebKit/Shared/glib/UserMessage.h:62",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"DerivedSources",
+"DerivedSources/WebKit/SerializedTypeInfo.cpp",
+15,
+"Source/WebKit/Shared/glib/UserMessage.h:62",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/NetworkProcess",
+"Source/WebKit/NetworkProcess/cache/NetworkCache.cpp",
+1,
+"Source/WTF/wtf/glib/GLibExtras.h:28",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit/NetworkProcess",
+"Source/WebKit/NetworkProcess/cache/NetworkCacheIOChannelGLib.cpp",
+1,
+"Source/WTF/wtf/glib/GLibExtras.h:28",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit/NetworkProcess",
+"Source/WebKit/NetworkProcess/glib/DNSCache.cpp",
+10,
+"Source/WebKit/NetworkProcess/glib/DNSCache.h:46",
+"use of undeclared identifier 'GRefPtr'",
+false
+],
+[
+"WebKit/NetworkProcess",
+"Source/WebKit/NetworkProcess/glib/WebKitCachedResolver.cpp",
+1,
+"Source/WebKit/NetworkProcess/glib/WebKitCachedResolver.h:26",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit/NetworkProcess",
+"Source/WebKit/NetworkProcess/glib/WebKitOverridingResolver.cpp",
+1,
+"Source/WebKit/NetworkProcess/glib/WebKitOverridingResolver.h:28",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit/Platform",
+"Source/WebKit/Platform/glib/ModuleGlib.cpp",
+1,
+"Source/WebKit/Platform/glib/ModuleGlib.cpp:31",
+"'gmodule.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/Shared/API/glib/WebKitContextMenu.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitContextMenu.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/Shared/API/glib/WebKitContextMenuActions.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitContextMenuActions.h:24",
+"'glib.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/Shared/API/glib/WebKitContextMenuItem.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitContextMenuItem.h:27",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/Shared/API/glib/WebKitHitTestResult.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitHitTestResult.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/Shared/API/glib/WebKitURIRequest.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitURIRequest.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/Shared/API/glib/WebKitURIResponse.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitURIResponse.h:27",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/Shared/API/glib/WebKitUserMessage.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitUserMessage.h:27",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit/Shared",
+"Source/WebKit/Shared/glib/BundledRuntimeGLib.cpp",
+1,
+"Source/WebKit/Shared/glib/BundledRuntimeGLib.cpp:28",
+"'glib.h' file not found",
+true
+],
+[
+"WebKit/Shared",
+"Source/WebKit/Shared/glib/ArgumentCodersGLib.cpp",
+1,
+"Source/WebKit/Shared/glib/ArgumentCodersGLib.h:29",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit/Shared",
+"Source/WebKit/Shared/glib/WebKitContextMenuGAction.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitDefines.h:33",
+"'glib.h' file not found",
+true
+],
+[
+"WebKit/Shared",
+"Source/WebKit/Shared/glib/ProcessExecutablePathGLib.cpp",
+1,
+"Source/WebKit/Shared/glib/ProcessExecutablePathGLib.cpp:30",
+"'glib.h' file not found",
+true
+],
+[
+"WebKit/Shared",
+"Source/WebKit/Shared/glib/UserMessage.cpp",
+7,
+"Source/WebKit/Shared/glib/UserMessage.h:62",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/Shared",
+"Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp",
+8,
+"Source/WebKit/Shared/glib/WebContextMenuItemGlib.h:46",
+"unknown type name 'GVariant'",
+false
+],
+[
+"WebKit/Shared",
+"Source/WebKit/Shared/libwpe/NativeWebTouchEventLibWPE.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEClipboard.h:33",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit/Shared",
+"Source/WebKit/Shared/soup/WebErrorsSoup.cpp",
+6,
+"Source/WebKit/Shared/soup/WebErrorsSoup.cpp:39",
+"no member named 'Download' in 'API::Error'",
+false
+],
+[
+"WebKit/Shared",
+"Source/WebKit/Shared/wpe/NativeWebTouchEventWPE.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEClipboard.h:33",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit/Shared",
+"Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEBuffer.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit/Shared",
+"Source/WebKit/Shared/wpe/WebKeyboardEventWPE.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEBuffer.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/WebPageProxy.cpp",
+3,
+"Source/WebKit/UIProcess/API/glib/InputMethodFilter.h:105",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/WebProcessPool.cpp",
+4,
+"JavaScriptCore/PrivateHeaders/JavaScriptCore/RemoteInspector.h:217",
+"unknown type name 'TargetListing'",
+false
+],
+[
+"DerivedSources",
+"DerivedSources/WebKit/UIProcess/WebPageProxyMessageReceiver.cpp",
+10,
+"Source/WebKit/Shared/glib/UserMessage.h:62",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"DerivedSources",
+"DerivedSources/WebKit/UIProcess/WebProcessProxyMessageReceiver.cpp",
+10,
+"Source/WebKit/Shared/glib/UserMessage.h:62",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/API/APIContentRuleListStore.cpp",
+1,
+"Source/WebKit/UIProcess/API/APIContentRuleListStore.cpp:341",
+"ambiguous conversion for functional-style cast from 'std::span<const Latin1Character>' to ",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/API/C/WKInspector.cpp",
+2,
+"Source/WebKit/UIProcess/API/glib/InputMethodFilter.h:105",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/API/C/WKPage.cpp",
+2,
+"Source/WebKit/UIProcess/API/glib/InputMethodFilter.h:105",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/API/C/wpe/WKPagePrivateWPE.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEClipboard.h:33",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/IconDatabase.cpp",
+4,
+"Source/WebKit/UIProcess/API/glib/IconDatabase.cpp:56",
+"no member named 'setPriority' in 'WTF::RunLoop::Timer'",
+false
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/InputMethodFilter.cpp",
+2,
+"Source/WebKit/UIProcess/API/glib/InputMethodFilter.h:105",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitApplicationInfo.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitApplicationInfo.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitApplicationManifest.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitApplicationManifest.h:28",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitAuthenticationRequest.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitCredential.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitAutomationSession.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitAutomationSession.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitBackForwardList.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitBackForwardList.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitBackForwardListItem.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitBackForwardListItem.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitClipboardPermissionRequest.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitClipboardPermissionRequest.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitColorChooserRequest.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitDefines.h:33",
+"'glib.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitContextMenuClient.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitCredential.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitCookieManager.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitCookieManager.h:28",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitCredential.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitCredential.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitDeviceInfoPermissionRequest.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitDeviceInfoPermissionRequest.h:26",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitDownload.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitDownload.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitDownloadClient.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitDownload.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitEditorState.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitEditorState.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitError.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitDefines.h:33",
+"'glib.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitFaviconDatabase.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitFaviconDatabase.h:27",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitFeature.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitFeature.h:24",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitFileChooserRequest.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitFileChooserRequest.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitFindController.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitFindController.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitFormClient.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitCredential.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitFormSubmissionRequest.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitFormSubmissionRequest.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitFrameInfo.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitFrameInfo.h:26",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitGeolocationManager.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitGeolocationManager.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitGeolocationPermissionRequest.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitGeolocationPermissionRequest.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitIconLoadingClient.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitCredential.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitImage.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitImage.h:28",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitInitialize.cpp",
+1,
+"Source/WTF/wtf/glib/GSocketMonitor.h:28",
+"'glib.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitInjectedBundleClient.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitWebContext.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitInputMethodContext.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitInputMethodContext.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitInstallMissingMediaPluginsPermissionRequest.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitInstallMissingMediaPluginsPermissionRequest.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitMediaKeySystemPermissionRequest.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitMediaKeySystemPermissionRequest.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitMemoryPressureSettings.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitMemoryPressureSettings.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitNavigationAction.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitNavigationAction.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitNavigationClient.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitCredential.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitNavigationPolicyDecision.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitNavigationPolicyDecision.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitNetworkProxySettings.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitNetworkProxySettings.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitNetworkSession.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitNetworkSession.h:27",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitNotification.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitNotification.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitNotificationPermissionRequest.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitNotificationPermissionRequest.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitNotificationProvider.cpp",
+2,
+"Source/WebKit/UIProcess/Notifications/glib/NotificationService.h:97",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitOptionMenu.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitOptionMenu.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitOptionMenuItem.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitOptionMenuItem.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitPermissionRequest.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitPermissionRequest.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitPermissionStateQuery.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitPermissionStateQuery.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitPointerLockPermissionRequest.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitPointerLockPermissionRequest.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitPolicyDecision.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitPolicyDecision.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitPrivate.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitNavigationAction.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitProtocolHandler.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitURISchemeRequest.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitResponsePolicyDecision.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitResponsePolicyDecision.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitScriptDialog.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitScriptDialog.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitSecurityManager.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitSecurityManager.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitSecurityOrigin.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitSecurityOrigin.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitSettings.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitSettings.h:35",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitUIClient.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitCredential.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitURISchemeRequest.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitURISchemeRequest.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitURISchemeResponse.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitURISchemeResponse.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitURIUtilities.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitURIUtilities.h:27",
+"'glib.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitUserAgent.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitUserAgent.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitUserContent.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitUserContent.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitUserContentFilterStore.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitUserContentFilterStore.h:33",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitUserContentManager.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitUserContentManager.h:24",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitUserMediaPermissionRequest.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitUserMediaPermissionRequest.h:26",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitVersion.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitDefines.h:33",
+"'glib.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitWebContext.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitWebContext.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitWebExtension.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitWebExtension.h:28",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitWebExtensionContext.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitWebExtensionContext.h:28",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitWebExtensionMatchPattern.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitWebExtensionMatchPattern.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitWebResource.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitWebResource.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitWebResourceLoadManager.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitWebResource.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitWebView.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitCredential.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitWebViewSessionState.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitWebViewSessionState.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitWebsiteData.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitWebsiteData.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitWebsiteDataAccessPermissionRequest.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitWebsiteDataAccessPermissionRequest.h:26",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitWebsiteDataManager.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitWebsiteDataManager.h:27",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitWebsitePolicies.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitWebsitePolicies.h:26",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitWindowProperties.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitWindowProperties.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/glib/WebKitXRPermissionRequest.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitXRPermissionRequest.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/wpe/InputMethodFilterWPE.cpp",
+2,
+"Source/WebKit/UIProcess/API/glib/InputMethodFilter.h:105",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/wpe/PageClientImpl.cpp",
+7,
+"Source/WebKit/Shared/glib/UserMessage.h:62",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/wpe/WPEWebView.cpp",
+12,
+"Source/WebKit/UIProcess/API/glib/InputMethodFilter.h:105",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/wpe/WPEWebViewPlatform.cpp",
+2,
+"Source/WebKit/UIProcess/API/glib/InputMethodFilter.h:105",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/wpe/WebKitColor.cpp",
+1,
+"Source/WebKit/UIProcess/API/wpe/WebKitColor.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/wpe/WebKitColorChooser.cpp",
+9,
+"Source/WebKit/UIProcess/API/wpe/WebKitColorChooser.h:49",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/wpe/WebKitInputMethodContextImplWPE.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitInputMethodContext.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/wpe/WebKitInputMethodContextWPE.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitInputMethodContext.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/wpe/WebKitPopupMenu.cpp",
+9,
+"Source/WebKit/UIProcess/API/wpe/WebKitPopupMenu.h:48",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/wpe/WebKitRectangle.cpp",
+1,
+"Source/WebKit/UIProcess/API/wpe/WebKitRectangle.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/wpe/WebKitScriptDialogWPE.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitScriptDialog.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/UIProcess/API/wpe/WebKitWebViewWPE.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitCredential.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/Automation/WebAutomationSession.cpp",
+2,
+"Source/WebKit/UIProcess/API/glib/InputMethodFilter.h:105",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/API/C/wpe/WKView.cpp",
+2,
+"Source/WebKit/UIProcess/API/glib/InputMethodFilter.h:105",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/Automation/libwpe/WebAutomationSessionWPE.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEClipboard.h:33",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/Extensions/glib/WebExtensionContextGLib.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitFrameInfo.h:26",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/Inspector/RemoteWebInspectorUIProxy.cpp",
+2,
+"Source/WebKit/UIProcess/API/glib/InputMethodFilter.h:105",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/Inspector/WebInspectorBackendProxy.cpp",
+2,
+"Source/WebKit/UIProcess/API/glib/InputMethodFilter.h:105",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/Inspector/WebInspectorUIProxy.cpp",
+3,
+"Source/WebKit/UIProcess/API/glib/InputMethodFilter.h:105",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"DerivedSources",
+"DerivedSources/WebKit/UIProcess/Inspector/WebInspectorBackendProxyMessageReceiver.cpp",
+2,
+"Source/WebKit/UIProcess/API/glib/InputMethodFilter.h:105",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"DerivedSources",
+"DerivedSources/WebKit/UIProcess/Inspector/WebInspectorUIProxyMessageReceiver.cpp",
+2,
+"Source/WebKit/UIProcess/API/glib/InputMethodFilter.h:105",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/Inspector/Agents/InspectorBrowserAgent.cpp",
+2,
+"Source/WebKit/UIProcess/API/glib/InputMethodFilter.h:105",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/Inspector/glib/RemoteInspectorClient.cpp",
+1,
+"Source/WTF/wtf/glib/GSocketMonitor.h:28",
+"'glib.h' file not found",
+true
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/Inspector/glib/RemoteInspectorHTTPServer.cpp",
+1,
+"Source/WTF/wtf/glib/GSocketMonitor.h:28",
+"'glib.h' file not found",
+true
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/Inspector/glib/WebInspectorUIProxyGLib.cpp",
+1,
+"Source/WebKit/UIProcess/Inspector/glib/WebInspectorUIProxyGLib.h:28",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/Inspector/wpe/WebInspectorUIProxyWPE.cpp",
+3,
+"Source/WebKit/UIProcess/API/glib/InputMethodFilter.h:105",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp",
+1,
+"Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:37",
+"'glib.h' file not found",
+true
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/Notifications/glib/NotificationService.cpp",
+2,
+"Source/WebKit/UIProcess/Notifications/glib/NotificationService.h:97",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/WebsiteData/glib/WebsiteDataStoreGLib.cpp",
+7,
+"Source/WebKit/UIProcess/WebsiteData/glib/WebsiteDataStoreGLib.cpp:36",
+"use of undeclared identifier 'g_get_prgname'; did you mean 'getprogname'?",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/geoclue/GeoclueGeolocationProvider.cpp",
+14,
+"Source/WebKit/UIProcess/geoclue/GeoclueGeolocationProvider.h:61",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/glib/DisplayVBlankMonitor.cpp",
+2,
+"Source/WebKit/UIProcess/wpe/DisplayVBlankMonitorWPE.h:40",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/glib/DisplayVBlankMonitorThreaded.cpp",
+2,
+"Source/WebKit/UIProcess/glib/DisplayVBlankMonitorThreaded.cpp:40",
+"no member named 'setPriority' in 'WTF::RunLoop::Timer'",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/glib/DisplayVBlankMonitorTimer.cpp",
+8,
+"Source/WebKit/UIProcess/glib/ScreenManager.h:59",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/glib/FenceMonitor.cpp",
+2,
+"Source/WebKit/UIProcess/glib/FenceMonitor.h:50",
+"use of undeclared identifier 'GSource'",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/glib/ScreenManager.cpp",
+10,
+"Source/WebKit/UIProcess/glib/ScreenManager.h:59",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/glib/WebPageProxyGLib.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitWebResource.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp",
+12,
+"Source/JavaScriptCore/(hdr)/RemoteInspector.h:217",
+"unknown type name 'TargetListing'",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/glib/WebProcessProxyGLib.cpp",
+10,
+"Source/WebKit/Shared/glib/UserMessage.h:62",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"DerivedSources",
+"DerivedSources/WebKit/UIProcess/glib/AcceleratedBackingStoreMessageReceiver.cpp",
+7,
+"Source/WebKit/UIProcess/glib/FenceMonitor.h:50",
+"use of undeclared identifier 'GSource'",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/wpe/AcceleratedBackingStore.cpp",
+8,
+"Source/WebKit/UIProcess/glib/FenceMonitor.h:50",
+"use of undeclared identifier 'GSource'",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/wpe/DisplayVBlankMonitorWPE.cpp",
+11,
+"Source/WebKit/UIProcess/wpe/DisplayVBlankMonitorWPE.h:40",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/wpe/ScreenManagerWPE.cpp",
+8,
+"Source/WebKit/UIProcess/glib/ScreenManager.h:59",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/wpe/SystemSettingsManagerProxyWPE.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEDisplay.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/wpe/WPEUtilities.cpp",
+1,
+"Source/WebKit/WPEPlatform/wpe/WPEBuffer.h:33",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/wpe/WebPageProxyWPE.cpp",
+44,
+"Source/WebKit/Shared/glib/UserMessage.h:62",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/UIProcess",
+"Source/WebKit/UIProcess/wpe/WebPasteboardProxyWPE.cpp",
+1,
+"Source/WTF/wtf/glib/GLibExtras.h:28",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit/WebProcess",
+"Source/WebKit/WebProcess/Automation/WebAutomationSessionProxy.cpp",
+5,
+"WebCore/PrivateHeaders/WebCore/AXCoreObject.h:1410",
+"use of undeclared identifier 'm_wrapper'",
+false
+],
+[
+"WebKit/WebProcess",
+"Source/WebKit/WebProcess/WebProcess.cpp",
+11,
+"WebCore/PrivateHeaders/WebCore/AXCoreObject.h:1410",
+"use of undeclared identifier 'm_wrapper'",
+false
+],
+[
+"DerivedSources",
+"DerivedSources/WebKit/WebProcess/WebProcessMessageReceiver.cpp",
+10,
+"Source/WebKit/Shared/glib/UserMessage.h:62",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/WebProcess/InjectedBundle/API/glib/WebKitConsoleMessage.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitConsoleMessage.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/WebProcess/InjectedBundle/API/glib/WebKitFrame.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitFrame.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/WebProcess/InjectedBundle/API/glib/WebKitScriptWorld.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitScriptWorld.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/WebProcess/InjectedBundle/API/glib/WebKitWebEditor.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitWebEditor.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/WebProcess/InjectedBundle/API/glib/WebKitWebFormManager.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitWebFormManager.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/WebProcess/InjectedBundle/API/glib/WebKitWebHitTestResult.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitWebHitTestResult.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/WebProcess/InjectedBundle/API/glib/WebKitWebPage.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitWebPage.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/WebProcess/InjectedBundle/API/glib/WebKitWebProcessExtension.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitWebProcessExtension.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit API/glib+wpe",
+"Source/WebKit/WebProcess/InjectedBundle/API/glib/WebProcessExtensionManager.cpp",
+1,
+"DerivedSources/WebKit/wpe/WebKitWebProcessExtension.h:27",
+"'glib-object.h' file not found",
+true
+],
+[
+"WebKit/WebProcess",
+"Source/WebKit/WebProcess/InjectedBundle/API/c/WKBundleFrame.cpp",
+5,
+"WebCore/PrivateHeaders/WebCore/AXCoreObject.h:1410",
+"use of undeclared identifier 'm_wrapper'",
+false
+],
+[
+"WebKit/WebProcess",
+"Source/WebKit/WebProcess/InjectedBundle/API/c/WKBundlePage.cpp",
+5,
+"WebCore/PrivateHeaders/WebCore/AXCoreObject.h:1410",
+"use of undeclared identifier 'm_wrapper'",
+false
+],
+[
+"WebKit/WebProcess",
+"Source/WebKit/WebProcess/InjectedBundle/glib/InjectedBundleGlib.cpp",
+1,
+"Source/WTF/wtf/glib/GLibExtras.h:28",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit/WebProcess",
+"Source/WebKit/WebProcess/Inspector/wpe/WebInspectorUIWPE.cpp",
+1,
+"Source/WebKit/WebProcess/Inspector/wpe/WebInspectorUIWPE.cpp:31",
+"'gio/gio.h' file not found",
+true
+],
+[
+"WebKit/WebProcess",
+"Source/WebKit/WebProcess/WebCoreSupport/WebChromeClient.cpp",
+5,
+"WebCore/PrivateHeaders/WebCore/AXCoreObject.h:1410",
+"use of undeclared identifier 'm_wrapper'",
+false
+],
+[
+"WebKit/WebProcess",
+"Source/WebKit/WebProcess/WebCoreSupport/WebRemoteFrameClient.cpp",
+5,
+"WebCore/PrivateHeaders/WebCore/AXCoreObject.h:1410",
+"use of undeclared identifier 'm_wrapper'",
+false
+],
+[
+"WebKit/WebProcess",
+"Source/WebKit/WebProcess/WebPage/WebFrame.cpp",
+5,
+"WebCore/PrivateHeaders/WebCore/AXCoreObject.h:1410",
+"use of undeclared identifier 'm_wrapper'",
+false
+],
+[
+"WebKit/WebProcess",
+"Source/WebKit/WebProcess/WebPage/WebPage.cpp",
+5,
+"WebCore/PrivateHeaders/WebCore/AXCoreObject.h:1410",
+"use of undeclared identifier 'm_wrapper'",
+false
+],
+[
+"DerivedSources",
+"DerivedSources/WebKit/WebProcess/WebPage/WebPageMessageReceiver.cpp",
+10,
+"Source/WebKit/Shared/glib/UserMessage.h:62",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/WebProcess",
+"Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/AcceleratedSurface.cpp",
+6,
+"DerivedSources/WebKit/AcceleratedBackingStoreMessages.h:54",
+"incomplete type 'WebKit::RendererBufferFormat' named in nested name specifier",
+false
+],
+[
+"WebKit/WebProcess",
+"Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/ThreadedCompositor.cpp",
+2,
+"Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/ThreadedCompositor.cpp:103",
+"no member named 'setPriority' in 'WTF::RunLoop::Timer'",
+false
+],
+[
+"WebKit/WebProcess",
+"Source/WebKit/WebProcess/WebPage/glib/WebPageGLib.cpp",
+7,
+"Source/WebKit/Shared/glib/UserMessage.h:62",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"WebKit/WebProcess",
+"Source/WebKit/WebProcess/glib/WebProcessGLib.cpp",
+7,
+"Source/WebKit/Shared/glib/UserMessage.h:62",
+"no template named 'GRefPtr'; did you mean 'RefPtr'?",
+false
+],
+[
+"DerivedSources",
+"DerivedSources/WebKit/WebProcess/glib/UserMediaCaptureManagerMessageReceiver.cpp",
+18,
+"DerivedSources/WebKit/UserMediaCaptureManagerMessages.h:64",
+"no member named 'RealtimeMediaSourceCenter' in namespace 'WebCore'; did you mean 'Realtime",
+false
+],
+[
+"WebKit/WebProcess",
+"Source/WebKit/WebProcess/wpe/WebProcessMainWPE.cpp",
+1,
+"Source/WebKit/WebProcess/wpe/WebProcessMainWPE.cpp:32",
+"'glib.h' file not found",
+true
+]
+]

@@ -1,0 +1,59 @@
+From bf86d084b606b56b3904adbe55f73f0fe2f05cb5 Mon Sep 17 00:00:00 2001
+From: wave <wave@localhost>
+Date: Thu, 31 Dec 2026 05:46:20 -0600
+Subject: [PATCH] E2: send every request header (re-set CURLOPT_HTTPHEADER per
+ append); no WebProcess cookie cache without a real listener
+
+---
+ .../platform/network/curl/CurlContext.cpp        | 16 ++++++----------
+ .../WebKit/WebProcess/WebPage/WebCookieCache.cpp |  2 +-
+ 2 files changed, 7 insertions(+), 11 deletions(-)
+
+diff --git a/Source/WebCore/platform/network/curl/CurlContext.cpp b/Source/WebCore/platform/network/curl/CurlContext.cpp
+index 0cd3a54c6b..00c19d3140 100644
+--- a/Source/WebCore/platform/network/curl/CurlContext.cpp
++++ b/Source/WebCore/platform/network/curl/CurlContext.cpp
+@@ -460,21 +460,17 @@ void CurlHandle::removeRequestHeader(const String& name)
+ void CurlHandle::appendRequestHeader(const String& header)
+ {
+     if (startsWithLettersIgnoringASCIICase(header, "proxy-"_s)) {
+-        bool needToEnable = m_proxyRequestHeaders.isEmpty();
+-
++        // Set the list again on every append: libcurl 8.24 no longer sees
++        // entries appended after CURLOPT_PROXYHEADER was set.
+         m_proxyRequestHeaders.append(makeUTF8CString(header));
+-
+-        if (needToEnable)
+-            enableProxyRequestHeaders();
++        enableProxyRequestHeaders();
+         return;
+     }
+ 
+-    bool needToEnable = m_requestHeaders.isEmpty();
+-
++    // Set the list again on every append: libcurl 8.24 no longer sees
++    // entries appended after CURLOPT_HTTPHEADER was set.
+     m_requestHeaders.append(makeUTF8CString(header));
+-
+-    if (needToEnable)
+-        enableRequestHeaders();
++    enableRequestHeaders();
+ }
+ 
+ void CurlHandle::enableRequestHeaders()
+diff --git a/Source/WebKit/WebProcess/WebPage/WebCookieCache.cpp b/Source/WebKit/WebProcess/WebPage/WebCookieCache.cpp
+index 905e124de2..d3eb1b32e5 100644
+--- a/Source/WebKit/WebProcess/WebPage/WebCookieCache.cpp
++++ b/Source/WebKit/WebProcess/WebPage/WebCookieCache.cpp
+@@ -42,7 +42,7 @@ WebCookieCache::~WebCookieCache() = default;
+ 
+ bool WebCookieCache::isSupported()
+ {
+-#if HAVE(COOKIE_CHANGE_LISTENER_API)
++#if HAVE(COOKIE_CHANGE_LISTENER_API) && (PLATFORM(COCOA) || USE(SOUP))
+     return true;
+ #else
+     return false;
+-- 
+2.50.1
+

@@ -1,0 +1,84 @@
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:37:
+[1m/build/e5/poison/glib.h:1:2: [0m[0;1;31merror: [0m[1m"GLIB-POISON: <glib.h> included"[0m
+    1 | #error [0;32m"GLIB-POISON: <glib.h> included"[0m
+      | [0;1;32m ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:85:16: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'gchar'; did you mean 'char'?[0m
+   85 |     GUniquePtr<gchar> processIdentifier(g_strdup_printf([0;32m"%"[0m PRIu64, m_launchOptions.processIdentifier.toUInt64()));[0m
+      | [0;1;32m               ^~~~~
+[0m      | [0;32m               char
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:85:22: [0m[0;1;31merror: [0m[1mexpected ';' after expression[0m
+   85 |     GUniquePtr<gchar> processIdentifier(g_strdup_printf([0;32m"%"[0m PRIu64, m_launchOptions.processIdentifier.toUInt64()));[0m
+      | [0;1;32m                     ^
+[0m      | [0;32m                     ;
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:85:5: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GUniquePtr'[0m
+   85 |     GUniquePtr<gchar> processIdentifier(g_strdup_printf([0;32m"%"[0m PRIu64, m_launchOptions.processIdentifier.toUInt64()));[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:85:41: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_strdup_printf'[0m
+   85 |     GUniquePtr<gchar> processIdentifier(g_strdup_printf([0;32m"%"[0m PRIu64, m_launchOptions.processIdentifier.toUInt64()));[0m
+      | [0;1;32m                                        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:88:16: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'gchar'; did you mean 'char'?[0m
+   88 |     GUniquePtr<gchar> webkitSocket(g_strdup_printf([0;32m"%d"[0m, webkitSocketPair.client.value()));[0m
+      | [0;1;32m               ^~~~~
+[0m      | [0;32m               char
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:88:22: [0m[0;1;31merror: [0m[1mexpected ';' after expression[0m
+   88 |     GUniquePtr<gchar> webkitSocket(g_strdup_printf([0;32m"%d"[0m, webkitSocketPair.client.value()));[0m
+      | [0;1;32m                     ^
+[0m      | [0;32m                     ;
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:88:5: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GUniquePtr'[0m
+   88 |     GUniquePtr<gchar> webkitSocket(g_strdup_printf([0;32m"%d"[0m, webkitSocketPair.client.value()));[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:88:36: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_strdup_printf'[0m
+   88 |     GUniquePtr<gchar> webkitSocket(g_strdup_printf([0;32m"%d"[0m, webkitSocketPair.client.value()));[0m
+      | [0;1;32m                                   ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:192:17: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'processIdentifier'[0m
+  192 |     argv[i++] = processIdentifier.get();[0m
+      | [0;1;32m                ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:193:17: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'webkitSocket'[0m
+  193 |     argv[i++] = webkitSocket.get();[0m
+      | [0;1;32m                ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:209:13: [0m[0;1;31merror: [0m[1munknown type name 'GSubprocessLauncher'; did you mean 'ProcessLauncher'?[0m
+  209 |     GRefPtr<GSubprocessLauncher> launcher = adoptGRef(g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_INHERIT_FDS));[0m
+      | [0;1;32m            ^~~~~~~~~~~~~~~~~~~
+[0m      | [0;32m            ProcessLauncher
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/ProcessLauncher.h:121:7: [0m[0;1;36mnote: [0m'ProcessLauncher' declared here[0m
+  121 | [0;34mclass[0m ProcessLauncher : [0;34mpublic[0m ThreadSafeRefCountedAndCanMakeThreadSafeWeakPtr<ProcessLauncher> {[0m
+      | [0;1;32m      ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:209:5: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'; did you mean 'RefPtr'?[0m
+  209 |     GRefPtr<GSubprocessLauncher> launcher = adoptGRef(g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_INHERIT_FDS));[0m
+      | [0;1;32m    ^~~~~~~
+[0m      | [0;32m    RefPtr
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:439:12: [0m[0;1;36mnote: [0m'RefPtr' declared here[0m
+  439 | [0;34musing[0m WTF::RefPtr;[0m
+      | [0;1;32m           ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:209:81: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'G_SUBPROCESS_FLAGS_INHERIT_FDS'[0m
+  209 |     GRefPtr<GSubprocessLauncher> launcher = adoptGRef(g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_INHERIT_FDS));[0m
+      | [0;1;32m                                                                                ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:211:5: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_subprocess_launcher_take_fd'[0m
+  211 |     g_subprocess_launcher_take_fd(launcher.get(), webkitClientSocketValue, webkitClientSocketValue);[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:242:19: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GError'[0m
+  242 |     GUniqueOutPtr<GError> error;[0m
+      | [0;1;32m                  ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:243:13: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GSubprocess'[0m
+  243 |     GRefPtr<GSubprocess> process;[0m
+      | [0;1;32m            ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:243:26: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'process'; did you mean 'WebCore::Process'?[0m
+  243 |     GRefPtr<GSubprocess> process;[0m
+      | [0;1;32m                         ^~~~~~~
+[0m      | [0;32m                         WebCore::Process
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WebCore/PrivateHeaders/WebCore/ProcessIdentifier.h:36:11: [0m[0;1;36mnote: [0m'WebCore::Process' declared here[0m
+   36 | [0;34mnamespace[0m Process {[0m
+      | [0;1;32m          ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:258:9: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'process'[0m
+  258 |         process = adoptGRef(g_subprocess_launcher_spawnv(launcher.get(), argv.span().data(), &error.outPtr()));[0m
+      | [0;1;32m        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:297:60: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'process'[0m
+  297 |     [0;34mconst[0m [0;34mchar[0m* processIdStr = g_subprocess_get_identifier(process.get());[0m
+      | [0;1;32m                                                           ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:299:9: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_warning'[0m
+  299 |         g_warning([0;32m"Spawned process died immediately"[0m);[0m
+      | [0;1;32m        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/Launcher/glib/ProcessLauncherGLib.cpp:304:19: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_ascii_strtoll'[0m
+  304 |     m_processID = g_ascii_strtoll(processIdStr, [0;32mnullptr[0m, [0;32m0[0m);[0m
+      | [0;1;32m                  ^
+[0m22 errors generated.

@@ -1,0 +1,108 @@
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:62:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:59:31: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'; did you mean 'RefPtr'?[0m
+   59 |     [0;34mstatic[0m Ref<Screen> create(GRefPtr<PlatformScreen>&& screen)[0m
+      | [0;1;32m                              ^~~~~~~
+[0m      | [0;32m                              RefPtr
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:439:12: [0m[0;1;36mnote: [0m'RefPtr' declared here[0m
+  439 | [0;34musing[0m WTF::RefPtr;[0m
+      | [0;1;32m           ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:62:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:80:44: [0m[0;1;31merror: [0m[1mexpected ')'[0m
+   80 |     [0;34mexplicit[0m Screen(GRefPtr<PlatformScreen>&&);[0m
+      | [0;1;32m                                           ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:80:20: [0m[0;1;36mnote: [0mto match this '('[0m
+   80 |     [0;34mexplicit[0m Screen(GRefPtr<PlatformScreen>&&);[0m
+      | [0;1;32m                   ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:80:21: [0m[0;1;31merror: [0m[1mmember 'GRefPtr' cannot have template arguments[0m
+   80 |     [0;34mexplicit[0m Screen(GRefPtr<PlatformScreen>&&);[0m
+      | [0;1;32m                    ^      ~~~~~~~~~~~~~~~~
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:80:5: [0m[0;1;31merror: [0m[1m'explicit' can only appear on non-static member functions[0m
+   80 |     [0;34mexplicit[0m Screen(GRefPtr<PlatformScreen>&&);[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:80:21: [0m[0;1;31merror: [0m[1mfield has incomplete type 'Screen'[0m
+   80 |     [0;34mexplicit[0m Screen(GRefPtr<PlatformScreen>&&);[0m
+      | [0;1;32m                    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:56:7: [0m[0;1;36mnote: [0mdefinition of 'WebKit::Screen' is not complete until the closing '}'[0m
+   56 | [0;34mclass[0m Screen final : [0;34mpublic[0m RefCounted<Screen> {[0m
+      | [0;1;32m      ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:82:5: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'; did you mean 'RefPtr'?[0m
+   82 |     GRefPtr<PlatformScreen> m_screen;[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:439:12: [0m[0;1;36mnote: [0m'RefPtr' declared here[0m
+  439 | [0;34musing[0m WTF::RefPtr;[0m
+      | [0;1;32m           ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:62:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:61:30: [0m[0;1;31merror: [0m[1mno matching constructor for initialization of 'Screen'[0m
+   61 |         [0;34mreturn[0m adoptRef(*[0;34mnew[0m Screen(WTF::move(screen)));[0m
+      | [0;1;32m                             ^      ~~~~~~~~~~~~~~~~~
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:56:7: [0m[0;1;36mnote: [0mcandidate constructor (the implicit copy constructor) not viable: no known conversion from 'std::remove_reference_t<RefPtr<_WPEScreen, RawPtrTraits<_WPEScreen>, DefaultRefDerefTraits<_WPEScreen>> &>' (aka 'WTF::RefPtr<_WPEScreen>') to 'const Screen' for 1st argument[0m
+   56 | [0;34mclass[0m Screen final : [0;34mpublic[0m RefCounted<Screen> {[0m
+      | [0;1;32m      ^~~~~~
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/ScreenManager.h:56:7: [0m[0;1;36mnote: [0mcandidate constructor (the implicit default constructor) not viable: requires 0 arguments, but 1 was provided[0m
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:73:
+[1m/build/e5/poison/wpe/wpe-platform.h:1:2: [0m[0;1;31merror: [0m[1m"GLIB-POISON: <wpe/wpe-platform.h> included"[0m
+    1 | #error [0;32m"GLIB-POISON: <wpe/wpe-platform.h> included"[0m
+      | [0;1;32m ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:85:65: [0m[0;1;31merror: [0m[1munknown type name 'WPEAvailableInputDevices'; did you mean 'AvailableInputDevices'?[0m
+   85 | [0;34mstatic[0m OptionSet<AvailableInputDevices> toAvailableInputDevices(WPEAvailableInputDevices inputDevices)[0m
+      | [0;1;32m                                                                ^~~~~~~~~~~~~~~~~~~~~~~~
+[0m      | [0;32m                                                                AvailableInputDevices
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/DerivedSources/WebKit/GeneratedSerializers.h:2836:12: [0m[0;1;36mnote: [0m'AvailableInputDevices' declared here[0m
+ 2836 | [0;34menum[0m [0;34mclass[0m AvailableInputDevices : uint8_t;[0m
+      | [0;1;32m           ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:88:24: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_AVAILABLE_INPUT_DEVICE_MOUSE'[0m
+   88 |     [0;34mif[0m (inputDevices & WPE_AVAILABLE_INPUT_DEVICE_MOUSE)[0m
+      | [0;1;32m                       ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:90:24: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_AVAILABLE_INPUT_DEVICE_KEYBOARD'[0m
+   90 |     [0;34mif[0m (inputDevices & WPE_AVAILABLE_INPUT_DEVICE_KEYBOARD)[0m
+      | [0;1;32m                       ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:92:24: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_AVAILABLE_INPUT_DEVICE_TOUCHSCREEN'[0m
+   92 |     [0;34mif[0m (inputDevices & WPE_AVAILABLE_INPUT_DEVICE_TOUCHSCREEN)[0m
+      | [0;1;32m                       ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:118:29: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_display_get_primary'[0m
+  118 |         [0;34mif[0m ([0;34mauto[0m* display = wpe_display_get_primary()) {[0m
+      | [0;1;32m                            ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:157:17: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_warning'[0m
+  157 |                 g_warning([0;32m"WEBKIT_FORCE_SANDBOX no longer allows disabling the sandbox. Use WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 instead."[0m);[0m
+      | [0;1;32m                ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:184:25: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_display_get_primary'[0m
+  184 |         [0;34mauto[0m* display = wpe_display_get_primary();[0m
+      | [0;1;32m                        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:185:119: [0m[0;1;31merror: [0m[1munknown type name 'WPEDisplay'; did you mean 'EGLDisplay'?[0m
+  185 |         m_availableInputDevicesSignalID = g_signal_connect(display, [0;32m"notify::available-input-devices"[0m, G_CALLBACK(+[](WPEDisplay* display, GParamSpec*, WebProcessPool* pool) {[0m
+      | [0;1;32m                                                                                                                      ^~~~~~~~~~
+[0m      | [0;32m                                                                                                                      EGLDisplay
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WebCore/PrivateHeaders/WebCore/GLDisplay.h:36:15: [0m[0;1;36mnote: [0m'EGLDisplay' declared here[0m
+   36 | [0;34mtypedef[0m [0;34mvoid[0m* EGLDisplay;[0m
+      | [0;1;32m              ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:185:140: [0m[0;1;31merror: [0m[1munknown type name 'GParamSpec'[0m
+  185 |         m_availableInputDevicesSignalID = g_signal_connect(display, [0;32m"notify::available-input-devices"[0m, G_CALLBACK(+[](WPEDisplay* display, GParamSpec*, WebProcessPool* pool) {[0m
+      | [0;1;32m                                                                                                                                           ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:186:66: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_display_get_available_input_devices'[0m
+  186 |             [0;34mauto[0m availableInputDevices = toAvailableInputDevices(wpe_display_get_available_input_devices(display));[0m
+      | [0;1;32m                                                                 ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:185:104: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'G_CALLBACK'[0m
+  185 |         m_availableInputDevicesSignalID = g_signal_connect(display, [0;32m"notify::available-input-devices"[0m, G_CALLBACK(+[](WPEDisplay* display, GParamSpec*, WebProcessPool* pool) {[0m
+      | [0;1;32m                                                                                                       ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:236:16: [0m[0;1;31merror: [0m[1mno member named 'applicationID' in 'WebKit::WebProcessCreationParameters'[0m
+  236 |     parameters.applicationID = String::fromUTF8(WTF::applicationID().span());[0m
+      | [0;1;32m    ~~~~~~~~~~ ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:236:54: [0m[0;1;31merror: [0m[1mno member named 'applicationID' in namespace 'WTF'[0m
+  236 |     parameters.applicationID = String::fromUTF8(WTF::applicationID().span());[0m
+      | [0;1;32m                                                ~~~~~^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:237:16: [0m[0;1;31merror: [0m[1mno member named 'applicationName' in 'WebKit::WebProcessCreationParameters'[0m
+  237 |     parameters.applicationName = String::fromLatin1(g_get_application_name());[0m
+      | [0;1;32m    ~~~~~~~~~~ ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:237:53: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_get_application_name'[0m
+  237 |     parameters.applicationName = String::fromLatin1(g_get_application_name());[0m
+      | [0;1;32m                                                    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:240:16: [0m[0;1;31merror: [0m[1mno member named 'inspectorServerAddress' in 'WebKit::WebProcessCreationParameters'[0m
+  240 |     parameters.inspectorServerAddress = Inspector::RemoteInspector::inspectorServerAddress();[0m
+      | [0;1;32m    ~~~~~~~~~~ ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:240:69: [0m[0;1;31merror: [0m[1mno member named 'inspectorServerAddress' in 'Inspector::RemoteInspector'[0m
+  240 |     parameters.inspectorServerAddress = Inspector::RemoteInspector::inspectorServerAddress();[0m
+      | [0;1;32m                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessPoolGLib.cpp:269:29: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_display_get_primary'[0m
+  269 |         [0;34mif[0m ([0;34mauto[0m* display = wpe_display_get_primary()) {[0m
+      | [0;1;32m                            ^
+[0m26 errors generated.

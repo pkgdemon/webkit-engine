@@ -1,0 +1,333 @@
+{
+ "errors": 143,
+ "files_with_errors": 20,
+ "failed_edges": 20,
+ "failed_edges_by_target": [
+  [
+   "WTF",
+   9
+  ],
+  [
+   "Skia",
+   7
+  ],
+  [
+   "WPEPlatformHeadless",
+   3
+  ],
+  [
+   "PAL",
+   1
+  ]
+ ],
+ "clusters": {
+  "WTF": {
+   "files": 10,
+   "errors": 132
+  },
+  "ThirdParty": {
+   "files": 6,
+   "errors": 7
+  },
+  "WPEPlatform": {
+   "files": 3,
+   "errors": 3
+  },
+  "PAL": {
+   "files": 1,
+   "errors": 1
+  }
+ },
+ "shared_files_with_errors": 1,
+ "port_files_with_errors": 19,
+ "files": [
+  {
+   "file": "Source/WTF/wtf/glib/FilePathWatcher.h",
+   "cluster": "WTF",
+   "port_folder": true,
+   "errors": 1,
+   "first": "28: 'gio/gio.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WTF/wtf/glib/GLibExtras.h",
+   "cluster": "WTF",
+   "port_folder": true,
+   "errors": 1,
+   "first": "28: 'gio/gio.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WTF/wtf/glib/GSocketMonitor.h",
+   "cluster": "WTF",
+   "port_folder": true,
+   "errors": 2,
+   "first": "28: 'glib.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     2
+    ]
+   ]
+  },
+  {
+   "file": "Source/WTF/wtf/glib/GSpanExtras.h",
+   "cluster": "WTF",
+   "port_folder": true,
+   "errors": 100,
+   "first": "48: use of undeclared identifier 'g_free'; did you mean 'free'?",
+   "msgs": [
+    [
+     "use of undeclared identifier 'X'; did you mean 'X'?",
+     24
+    ],
+    [
+     "use of undeclared identifier 'X'",
+     24
+    ],
+    [
+     "unknown type name 'X'",
+     12
+    ],
+    [
+     "redefinition of 'X' as different kind of symbol",
+     8
+    ],
+    [
+     "an attribute list cannot appear here",
+     6
+    ]
+   ]
+  },
+  {
+   "file": "Source/WTF/wtf/text/StringCommon.h",
+   "cluster": "WTF",
+   "port_folder": false,
+   "errors": 3,
+   "first": "45: redefinition of 'span' as different kind of symbol",
+   "msgs": [
+    [
+     "redefinition of 'X' as different kind of symbol",
+     3
+    ]
+   ]
+  },
+  {
+   "file": "Source/WTF/wtf/glib/GMallocString.h",
+   "cluster": "WTF",
+   "port_folder": true,
+   "errors": 2,
+   "first": "55: no template named 'GUniquePtr'",
+   "msgs": [
+    [
+     "no template named 'X'",
+     2
+    ]
+   ]
+  },
+  {
+   "file": "Source/WTF/wtf/glib/GSpanExtras.cpp",
+   "cluster": "WTF",
+   "port_folder": true,
+   "errors": 20,
+   "first": "28: use of undeclared identifier 'GError'",
+   "msgs": [
+    [
+     "use of undeclared identifier 'X'",
+     11
+    ],
+    [
+     "unknown type name 'X'",
+     6
+    ],
+    [
+     "no viable conversion from returned value of type 'X' (aka 'X') to function return type 'X'",
+     2
+    ],
+    [
+     "expected expression",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WTF/wtf/glib/TimeZoneGLib.cpp",
+   "cluster": "WTF",
+   "port_folder": true,
+   "errors": 1,
+   "first": "29: 'gio/gio.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WTF/wtf/glib/RunLoopGLib.cpp",
+   "cluster": "WTF",
+   "port_folder": true,
+   "errors": 1,
+   "first": "32: 'glib.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WTF/wtf/glib/Sandbox.cpp",
+   "cluster": "WTF",
+   "port_folder": true,
+   "errors": 1,
+   "first": "29: 'gio/gio.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebKit/WPEPlatform/wpe/headless/WPEViewHeadless.h",
+   "cluster": "WPEPlatform",
+   "port_folder": true,
+   "errors": 1,
+   "first": "33: 'glib-object.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebKit/WPEPlatform/wpe/headless/WPEToplevelHeadless.h",
+   "cluster": "WPEPlatform",
+   "port_folder": true,
+   "errors": 1,
+   "first": "33: 'glib-object.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebKit/WPEPlatform/wpe/headless/WPEDisplayHeadless.h",
+   "cluster": "WPEPlatform",
+   "port_folder": true,
+   "errors": 1,
+   "first": "33: 'glib-object.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/ThirdParty/skia/src/codec/SkPngCodec.cpp",
+   "cluster": "ThirdParty",
+   "port_folder": true,
+   "errors": 1,
+   "first": "37: 'png.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/ThirdParty/skia/src/ports/SkFontConfigInterface_direct.h",
+   "cluster": "ThirdParty",
+   "port_folder": true,
+   "errors": 2,
+   "first": "14: 'fontconfig/fontconfig.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     2
+    ]
+   ]
+  },
+  {
+   "file": "Source/ThirdParty/skia/include/ports/SkFontMgr_fontconfig.h",
+   "cluster": "ThirdParty",
+   "port_folder": true,
+   "errors": 1,
+   "first": "11: 'fontconfig/fontconfig.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/ThirdParty/skia/src/gpu/ganesh/gl/epoxy/GrGLMakeEpoxyEGLInterface.cpp",
+   "cluster": "ThirdParty",
+   "port_folder": true,
+   "errors": 1,
+   "first": "15: 'epoxy/egl.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/ThirdParty/skia/src/encode/SkPngEncoderImpl.cpp",
+   "cluster": "ThirdParty",
+   "port_folder": true,
+   "errors": 1,
+   "first": "46: 'png.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/ThirdParty/skia/src/xml/SkXMLParser.cpp",
+   "cluster": "ThirdParty",
+   "port_folder": true,
+   "errors": 1,
+   "first": "18: 'expat.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/PAL/pal/system/glib/SleepDisablerGLib.cpp",
+   "cluster": "PAL",
+   "port_folder": true,
+   "errors": 1,
+   "first": "29: 'gio/gio.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  }
+ ]
+}

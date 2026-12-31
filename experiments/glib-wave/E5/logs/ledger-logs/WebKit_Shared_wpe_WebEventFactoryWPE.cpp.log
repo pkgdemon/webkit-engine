@@ -1,0 +1,186 @@
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:33:
+[1m/build/e5/poison/wpe/wpe-platform.h:1:2: [0m[0;1;31merror: [0m[1m"GLIB-POISON: <wpe/wpe-platform.h> included"[0m
+    1 | #error [0;32m"GLIB-POISON: <wpe/wpe-platform.h> included"[0m
+      | [0;1;32m ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:42:17: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_get_time'[0m
+   42 |     [0;34mauto[0m time = wpe_event_get_time(event);[0m
+      | [0;1;32m                ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:48:62: [0m[0;1;31merror: [0m[1munknown type name 'WPEModifiers'[0m
+   48 | [0;34mstatic[0m OptionSet<WebEventModifier> modifiersFromWPEModifiers(WPEModifiers wpeModifiers)[0m
+      | [0;1;32m                                                             ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:51:24: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_MODIFIER_KEYBOARD_CONTROL'[0m
+   51 |     [0;34mif[0m (wpeModifiers & WPE_MODIFIER_KEYBOARD_CONTROL)[0m
+      | [0;1;32m                       ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:53:24: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_MODIFIER_KEYBOARD_SHIFT'[0m
+   53 |     [0;34mif[0m (wpeModifiers & WPE_MODIFIER_KEYBOARD_SHIFT)[0m
+      | [0;1;32m                       ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:55:24: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_MODIFIER_KEYBOARD_ALT'[0m
+   55 |     [0;34mif[0m (wpeModifiers & WPE_MODIFIER_KEYBOARD_ALT)[0m
+      | [0;1;32m                       ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:57:24: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_MODIFIER_KEYBOARD_META'[0m
+   57 |     [0;34mif[0m (wpeModifiers & WPE_MODIFIER_KEYBOARD_META)[0m
+      | [0;1;32m                       ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:59:24: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_MODIFIER_KEYBOARD_CAPS_LOCK'[0m
+   59 |     [0;34mif[0m (wpeModifiers & WPE_MODIFIER_KEYBOARD_CAPS_LOCK)[0m
+      | [0;1;32m                       ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:64:47: [0m[0;1;31merror: [0m[1munknown type name 'guint'; did you mean 'uint'?[0m
+   64 | [0;34mstatic[0m WebMouseEventButton buttonForWPEButton(guint button)[0m
+      | [0;1;32m                                              ^~~~~
+[0m      | [0;32m                                              uint
+[0m[1m/build/webkit-engine/out/toolchains/freebsd15-amd64-nogst/3c30f5f11445-7cf0d453ce3e/sysroot/usr/include/sys/types.h:55:22: [0m[0;1;36mnote: [0m'uint' declared here[0m
+   55 | [0;34mtypedef[0m [0;34munsigned[0m [0;34mint[0m    uint;           [0;33m/* Sys V compatibility */[0m
+      | [0;1;32m                        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:77:50: [0m[0;1;31merror: [0m[1munknown type name 'WPEModifiers'[0m
+   77 | [0;34mstatic[0m WebMouseEventButton buttonForWPEModifiers(WPEModifiers modifiers)[0m
+      | [0;1;32m                                                 ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:79:21: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_MODIFIER_POINTER_BUTTON1'[0m
+   79 |     [0;34mif[0m (modifiers & WPE_MODIFIER_POINTER_BUTTON1)[0m
+      | [0;1;32m                    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:81:21: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_MODIFIER_POINTER_BUTTON2'[0m
+   81 |     [0;34mif[0m (modifiers & WPE_MODIFIER_POINTER_BUTTON2)[0m
+      | [0;1;32m                    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:83:21: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_MODIFIER_POINTER_BUTTON3'[0m
+   83 |     [0;34mif[0m (modifiers & WPE_MODIFIER_POINTER_BUTTON3)[0m
+      | [0;1;32m                    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:91:5: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_pointer_move_get_delta'[0m
+   91 |     wpe_event_pointer_move_get_delta(event, &x, &y);[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:95:34: [0m[0;1;31merror: [0m[1munknown type name 'WPEModifiers'[0m
+   95 | [0;34mstatic[0m [0;34mshort[0m pressedMouseButtons(WPEModifiers modifiers)[0m
+      | [0;1;32m                                 ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:105:21: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_MODIFIER_POINTER_BUTTON1'[0m
+  105 |     [0;34mif[0m (modifiers & WPE_MODIFIER_POINTER_BUTTON1)[0m
+      | [0;1;32m                    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:109:21: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_MODIFIER_POINTER_BUTTON2'[0m
+  109 |     [0;34mif[0m (modifiers & WPE_MODIFIER_POINTER_BUTTON2)[0m
+      | [0;1;32m                    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:114:21: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_MODIFIER_POINTER_BUTTON3'[0m
+  114 |     [0;34mif[0m (modifiers & WPE_MODIFIER_POINTER_BUTTON3)[0m
+      | [0;1;32m                    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:123:9: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_get_position'[0m
+  123 |     [0;34mif[0m (wpe_event_get_position(event, &x, &y))[0m
+      | [0;1;32m        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:130:22: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_get_modifiers'[0m
+  130 |     [0;34mauto[0m modifiers = wpe_event_get_modifiers(event);[0m
+      | [0;1;32m                     ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:138:13: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_get_event_type'[0m
+  138 |     [0;34mswitch[0m (wpe_event_get_event_type(event)) {[0m
+      | [0;1;32m            ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:139:10: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_EVENT_POINTER_DOWN'[0m
+  139 |     [0;34mcase[0m WPE_EVENT_POINTER_DOWN:[0m
+      | [0;1;32m         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:141:37: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_pointer_button_get_button'[0m
+  141 |         button = buttonForWPEButton(wpe_event_pointer_button_get_button(event));[0m
+      | [0;1;32m                                    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:142:22: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_pointer_button_get_press_count'[0m
+  142 |         clickCount = wpe_event_pointer_button_get_press_count(event);[0m
+      | [0;1;32m                     ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:143:13: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_get_input_source'[0m
+  143 |         [0;34mif[0m (wpe_event_get_input_source(event) == WPE_INPUT_SOURCE_TOUCHSCREEN)[0m
+      | [0;1;32m            ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:143:50: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_INPUT_SOURCE_TOUCHSCREEN'[0m
+  143 |         [0;34mif[0m (wpe_event_get_input_source(event) == WPE_INPUT_SOURCE_TOUCHSCREEN)[0m
+      | [0;1;32m                                                 ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:146:10: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_EVENT_POINTER_UP'[0m
+  146 |     [0;34mcase[0m WPE_EVENT_POINTER_UP:[0m
+      | [0;1;32m         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:148:37: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_pointer_button_get_button'[0m
+  148 |         button = buttonForWPEButton(wpe_event_pointer_button_get_button(event));[0m
+      | [0;1;32m                                    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:149:22: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_pointer_button_get_press_count'[0m
+  149 |         clickCount = wpe_event_pointer_button_get_press_count(event);[0m
+      | [0;1;32m                     ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:150:13: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_get_input_source'[0m
+  150 |         [0;34mif[0m (wpe_event_get_input_source(event) == WPE_INPUT_SOURCE_TOUCHSCREEN)[0m
+      | [0;1;32m            ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:150:50: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_INPUT_SOURCE_TOUCHSCREEN'[0m
+  150 |         [0;34mif[0m (wpe_event_get_input_source(event) == WPE_INPUT_SOURCE_TOUCHSCREEN)[0m
+      | [0;1;32m                                                 ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:153:10: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_EVENT_POINTER_MOVE'[0m
+  153 |     [0;34mcase[0m WPE_EVENT_POINTER_MOVE:[0m
+      | [0;1;32m         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:154:10: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_EVENT_POINTER_ENTER'[0m
+  154 |     [0;34mcase[0m WPE_EVENT_POINTER_ENTER:[0m
+      | [0;1;32m         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:155:10: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_EVENT_POINTER_LEAVE'[0m
+  155 |     [0;34mcase[0m WPE_EVENT_POINTER_LEAVE:[0m
+      | [0;1;32m         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:190:18: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_scroll_is_stop'[0m
+  190 |     [0;34mauto[0m phase = wpe_event_scroll_is_stop(event) ? WebWheelEvent::Phase::Ended : WebWheelEvent::Phase::Changed;[0m
+      | [0;1;32m                 ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:197:5: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_scroll_get_deltas'[0m
+  197 |     wpe_event_scroll_get_deltas(event, &deltaX, &deltaY);[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:198:38: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_scroll_has_precise_deltas'[0m
+  198 |     [0;34mbool[0m hasPreciseScrollingDeltas = wpe_event_scroll_has_precise_deltas(event);[0m
+      | [0;1;32m                                     ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:206:17: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_get_input_source'[0m
+  206 |         [0;34mswitch[0m (wpe_event_get_input_source(event)) {[0m
+      | [0;1;32m                ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:207:14: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_INPUT_SOURCE_MOUSE'[0m
+  207 |         [0;34mcase[0m WPE_INPUT_SOURCE_MOUSE:[0m
+      | [0;1;32m             ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:208:14: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_INPUT_SOURCE_PEN'[0m
+  208 |         [0;34mcase[0m WPE_INPUT_SOURCE_PEN:[0m
+      | [0;1;32m             ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:209:14: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_INPUT_SOURCE_KEYBOARD'[0m
+  209 |         [0;34mcase[0m WPE_INPUT_SOURCE_KEYBOARD:[0m
+      | [0;1;32m             ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:210:14: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_INPUT_SOURCE_TOUCHPAD'[0m
+  210 |         [0;34mcase[0m WPE_INPUT_SOURCE_TOUCHPAD:[0m
+      | [0;1;32m             ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:211:14: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_INPUT_SOURCE_TRACKPOINT'[0m
+  211 |         [0;34mcase[0m WPE_INPUT_SOURCE_TRACKPOINT:[0m
+      | [0;1;32m             ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:214:14: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_INPUT_SOURCE_TOUCHSCREEN'[0m
+  214 |         [0;34mcase[0m WPE_INPUT_SOURCE_TOUCHSCREEN:[0m
+      | [0;1;32m             ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:215:14: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_INPUT_SOURCE_TABLET_PAD'[0m
+  215 |         [0;34mcase[0m WPE_INPUT_SOURCE_TABLET_PAD:[0m
+      | [0;1;32m             ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:224:22: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_get_view'[0m
+  224 |         [0;34mauto[0m* view = wpe_event_get_view(event);[0m
+      | [0;1;32m                     ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:231:58: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_get_modifiers'[0m
+  231 |         { WebEventType::Wheel, modifiersFromWPEModifiers(wpe_event_get_modifiers(event)), monotonicTimeForEvent(event) },[0m
+      | [0;1;32m                                                         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:247:17: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_get_event_type'[0m
+  247 |     [0;34mauto[0m type = wpe_event_get_event_type(event) == WPE_EVENT_KEYBOARD_KEY_DOWN ? WebEventType::KeyDown : WebEventType::KeyUp;[0m
+      | [0;1;32m                ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:247:52: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_EVENT_KEYBOARD_KEY_DOWN'[0m
+  247 |     [0;34mauto[0m type = wpe_event_get_event_type(event) == WPE_EVENT_KEYBOARD_KEY_DOWN ? WebEventType::KeyDown : WebEventType::KeyUp;[0m
+      | [0;1;32m                                                   ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:248:19: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_keyboard_get_keyval'[0m
+  248 |     [0;34mauto[0m keyval = wpe_event_keyboard_get_keyval(event);[0m
+      | [0;1;32m                  ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:249:20: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_keyboard_get_keycode'[0m
+  249 |     [0;34mauto[0m keycode = wpe_event_keyboard_get_keycode(event);[0m
+      | [0;1;32m                   ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:251:43: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_get_modifiers'[0m
+  251 |         { type, modifiersFromWPEModifiers(wpe_event_get_modifiers(event)), monotonicTimeForEvent(event) },[0m
+      | [0;1;32m                                          ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:263:35: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_KEY_KP_Space'[0m
+  263 |             .isKeypad = keyval >= WPE_KEY_KP_Space && keyval <= WPE_KEY_KP_9,[0m
+      | [0;1;32m                                  ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:263:65: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_KEY_KP_9'[0m
+  263 |             .isKeypad = keyval >= WPE_KEY_KP_Space && keyval <= WPE_KEY_KP_9,[0m
+      | [0;1;32m                                                                ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:272:13: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_get_event_type'[0m
+  272 |     [0;34mswitch[0m (wpe_event_get_event_type(event)) {[0m
+      | [0;1;32m            ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:273:10: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_EVENT_TOUCH_DOWN'[0m
+  273 |     [0;34mcase[0m WPE_EVENT_TOUCH_DOWN:[0m
+      | [0;1;32m         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:276:10: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_EVENT_TOUCH_UP'[0m
+  276 |     [0;34mcase[0m WPE_EVENT_TOUCH_UP:[0m
+      | [0;1;32m         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:279:10: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_EVENT_TOUCH_MOVE'[0m
+  279 |     [0;34mcase[0m WPE_EVENT_TOUCH_MOVE:[0m
+      | [0;1;32m         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:282:10: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WPE_EVENT_TOUCH_CANCEL'[0m
+  282 |     [0;34mcase[0m WPE_EVENT_TOUCH_CANCEL:[0m
+      | [0;1;32m         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/wpe/WebEventFactoryWPE.cpp:289:56: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'wpe_event_get_modifiers'[0m
+  289 |     [0;34mreturn[0m { { type.value(), modifiersFromWPEModifiers(wpe_event_get_modifiers(event)), monotonicTimeForEvent(event) }, { .touchPoints = WTF::move(touchPoints), .coalescedEvents = { }, .predictedEvents = { } } };[0m
+      | [0;1;32m                                                       ^
+[0m60 errors generated.

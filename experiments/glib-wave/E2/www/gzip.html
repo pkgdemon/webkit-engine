@@ -1,0 +1,3 @@
+<!doctype html><title>gzip</title><script>
+fetch('/gzip').then(r => r.text()).then(t => document.title = (t == 'gzip body ok' ? 'DONE gzip: ' : 'FAIL gzip: ') + t).catch(e => document.title = 'FAIL ' + e);
+</script>

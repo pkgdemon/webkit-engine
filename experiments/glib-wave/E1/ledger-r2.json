@@ -1,0 +1,681 @@
+{
+ "errors": 408,
+ "files_with_errors": 44,
+ "failed_edges": 102,
+ "failed_edges_by_target": [
+  [
+   "WebCore",
+   87
+  ],
+  [
+   "Skia",
+   7
+  ],
+  [
+   "JavaScriptCore",
+   5
+  ],
+  [
+   "WPEPlatformHeadless",
+   3
+  ]
+ ],
+ "clusters": {
+  "WebCore": {
+   "files": 25,
+   "errors": 43
+  },
+  "ThirdParty": {
+   "files": 6,
+   "errors": 7
+  },
+  "JSC": {
+   "files": 5,
+   "errors": 9
+  },
+  "WPEPlatform": {
+   "files": 3,
+   "errors": 3
+  },
+  "derived:freebsd15-amd64-noglib": {
+   "files": 3,
+   "errors": 45
+  },
+  "derived:JavaScriptCore": {
+   "files": 1,
+   "errors": 16
+  },
+  "derived:WebCore": {
+   "files": 1,
+   "errors": 285
+  }
+ },
+ "shared_files_with_errors": 17,
+ "port_files_with_errors": 27,
+ "files": [
+  {
+   "file": "Source/ThirdParty/skia/include/ports/SkFontMgr_fontconfig.h",
+   "cluster": "ThirdParty",
+   "port_folder": true,
+   "errors": 1,
+   "first": "11: 'fontconfig/fontconfig.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/ThirdParty/skia/src/xml/SkXMLParser.cpp",
+   "cluster": "ThirdParty",
+   "port_folder": true,
+   "errors": 1,
+   "first": "18: 'expat.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/ThirdParty/skia/src/ports/SkFontConfigInterface_direct.h",
+   "cluster": "ThirdParty",
+   "port_folder": true,
+   "errors": 2,
+   "first": "14: 'fontconfig/fontconfig.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     2
+    ]
+   ]
+  },
+  {
+   "file": "Source/ThirdParty/skia/src/encode/SkPngEncoderImpl.cpp",
+   "cluster": "ThirdParty",
+   "port_folder": true,
+   "errors": 1,
+   "first": "46: 'png.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebKit/WPEPlatform/wpe/headless/WPEToplevelHeadless.h",
+   "cluster": "WPEPlatform",
+   "port_folder": true,
+   "errors": 1,
+   "first": "33: 'glib-object.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/ThirdParty/skia/src/codec/SkPngCodec.cpp",
+   "cluster": "ThirdParty",
+   "port_folder": true,
+   "errors": 1,
+   "first": "37: 'png.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/ThirdParty/skia/src/gpu/ganesh/gl/epoxy/GrGLMakeEpoxyEGLInterface.cpp",
+   "cluster": "ThirdParty",
+   "port_folder": true,
+   "errors": 1,
+   "first": "15: 'epoxy/egl.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebKit/WPEPlatform/wpe/headless/WPEViewHeadless.h",
+   "cluster": "WPEPlatform",
+   "port_folder": true,
+   "errors": 1,
+   "first": "33: 'glib-object.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebKit/WPEPlatform/wpe/headless/WPEDisplayHeadless.h",
+   "cluster": "WPEPlatform",
+   "port_folder": true,
+   "errors": 1,
+   "first": "33: 'glib-object.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "JavaScriptCore/PrivateHeaders/JavaScriptCore/RemoteInspector.h",
+   "cluster": "derived:JavaScriptCore",
+   "port_folder": false,
+   "errors": 16,
+   "first": "217: unknown type name 'TargetListing'",
+   "msgs": [
+    [
+     "unknown type name 'X'",
+     12
+    ],
+    [
+     "use of undeclared identifier 'X'",
+     4
+    ]
+   ]
+  },
+  {
+   "file": "Source/JavaScriptCore/inspector/remote/glib/RemoteInspectorUtils.h",
+   "cluster": "JSC",
+   "port_folder": true,
+   "errors": 1,
+   "first": "37: no template named 'GRefPtr'; did you mean 'RefPtr'?",
+   "msgs": [
+    [
+     "no template named 'X'; did you mean 'X'?",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/JavaScriptCore/inspector/remote/glib/RemoteInspectorUtils.cpp",
+   "cluster": "JSC",
+   "port_folder": true,
+   "errors": 1,
+   "first": "31: 'gio/gio.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/JavaScriptCore/inspector/remote/RemoteInspector.h",
+   "cluster": "JSC",
+   "port_folder": false,
+   "errors": 4,
+   "first": "217: unknown type name 'TargetListing'",
+   "msgs": [
+    [
+     "unknown type name 'X'",
+     3
+    ],
+    [
+     "use of undeclared identifier 'X'",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/JavaScriptCore/inspector/remote/RemoteInspector.cpp",
+   "cluster": "JSC",
+   "port_folder": false,
+   "errors": 2,
+   "first": "213: unknown type name 'TargetListing'",
+   "msgs": [
+    [
+     "unknown type name 'X'",
+     1
+    ],
+    [
+     "cannot initialize return object of type 'X' with an rvalue of type 'X'",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/JavaScriptCore/inspector/remote/glib/RemoteInspectorGlib.cpp",
+   "cluster": "JSC",
+   "port_folder": true,
+   "errors": 1,
+   "first": "34: 'gio/gio.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/graphics/coordinated/CoordinatedPlatformLayerBufferSkiaImage.cpp",
+   "cluster": "WebCore",
+   "port_folder": false,
+   "errors": 1,
+   "first": "37: 'epoxy/egl.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/graphics/coordinated/GraphicsContextGLCoordinatedEpoxy.cpp",
+   "cluster": "WebCore",
+   "port_folder": false,
+   "errors": 1,
+   "first": "30: 'epoxy/gl.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/image-decoders/png/PNGImageDecoder.h",
+   "cluster": "WebCore",
+   "port_folder": false,
+   "errors": 3,
+   "first": "31: 'png.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     3
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/network/curl/OpenSSLHelper.cpp",
+   "cluster": "WebCore",
+   "port_folder": true,
+   "errors": 2,
+   "first": "219: use of undeclared identifier 'toString'",
+   "msgs": [
+    [
+     "use of undeclared identifier 'X'",
+     2
+    ]
+   ]
+  },
+  {
+   "file": "WebCore/PrivateHeaders/WebCore/AXCoreObject.h",
+   "cluster": "derived:WebCore",
+   "port_folder": false,
+   "errors": 285,
+   "first": "1410: use of undeclared identifier 'm_wrapper'",
+   "msgs": [
+    [
+     "use of undeclared identifier 'X'",
+     171
+    ],
+    [
+     "use of undeclared identifier 'X'; did you mean 'X'?",
+     57
+    ],
+    [
+     "no member named 'X' in 'X'; did you mean 'X'?",
+     57
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/accessibility/AXCoreObject.h",
+   "cluster": "WebCore",
+   "port_folder": false,
+   "errors": 10,
+   "first": "1410: use of undeclared identifier 'm_wrapper'",
+   "msgs": [
+    [
+     "use of undeclared identifier 'X'",
+     6
+    ],
+    [
+     "use of undeclared identifier 'X'; did you mean 'X'?",
+     2
+    ],
+    [
+     "no member named 'X' in 'X'; did you mean 'X'?",
+     2
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/loader/soup/ResourceLoaderSoup.cpp",
+   "cluster": "WebCore",
+   "port_folder": true,
+   "errors": 1,
+   "first": "36: 'gio/gio.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/page/glib/QuirkTableGLib.cpp",
+   "cluster": "WebCore",
+   "port_folder": true,
+   "errors": 1,
+   "first": "29: 'gio/gio.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/audio/glib/AudioBusGLib.cpp",
+   "cluster": "WebCore",
+   "port_folder": true,
+   "errors": 1,
+   "first": "26: 'gio/gio.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/glib/KeyedEncoderGlib.h",
+   "cluster": "WebCore",
+   "port_folder": true,
+   "errors": 1,
+   "first": "29: 'glib.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "freebsd15-amd64-noglib/WTF/Headers/wtf/glib/GSpanExtras.h",
+   "cluster": "derived:freebsd15-amd64-noglib",
+   "port_folder": true,
+   "errors": 43,
+   "first": "48: use of undeclared identifier 'g_free'; did you mean 'free'?",
+   "msgs": [
+    [
+     "use of undeclared identifier 'X'",
+     12
+    ],
+    [
+     "use of undeclared identifier 'X'; did you mean 'X'?",
+     10
+    ],
+    [
+     "unknown type name 'X'",
+     6
+    ],
+    [
+     "redefinition of 'X' as different kind of symbol",
+     2
+    ],
+    [
+     "an attribute list cannot appear here",
+     2
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/glib/PlatformResourceGLib.cpp",
+   "cluster": "WebCore",
+   "port_folder": true,
+   "errors": 7,
+   "first": "45: use of undeclared identifier 'GBytes'; did you mean 'asBytes'?",
+   "msgs": [
+    [
+     "use of undeclared identifier 'X'; did you mean 'X'?",
+     3
+    ],
+    [
+     "use of undeclared identifier 'X'",
+     3
+    ],
+    [
+     "expected 'X' after expression",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "freebsd15-amd64-noglib/WTF/Headers/wtf/glib/GLibExtras.h",
+   "cluster": "derived:freebsd15-amd64-noglib",
+   "port_folder": true,
+   "errors": 1,
+   "first": "28: 'gio/gio.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/graphics/PlatformDisplay.cpp",
+   "cluster": "WebCore",
+   "port_folder": false,
+   "errors": 1,
+   "first": "39: 'epoxy/egl.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/graphics/egl/BitmapTexture.cpp",
+   "cluster": "WebCore",
+   "port_folder": false,
+   "errors": 1,
+   "first": "58: 'epoxy/gl.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/graphics/DMABufBuffer.cpp",
+   "cluster": "WebCore",
+   "port_folder": false,
+   "errors": 1,
+   "first": "47: 'epoxy/egl.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/graphics/egl/GLFenceGL.cpp",
+   "cluster": "WebCore",
+   "port_folder": false,
+   "errors": 1,
+   "first": "26: 'epoxy/gl.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/graphics/egl/GLDisplay.cpp",
+   "cluster": "WebCore",
+   "port_folder": false,
+   "errors": 1,
+   "first": "33: 'epoxy/egl.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/graphics/egl/GLContext.cpp",
+   "cluster": "WebCore",
+   "port_folder": false,
+   "errors": 1,
+   "first": "32: 'epoxy/egl.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/graphics/egl/GLFence.cpp",
+   "cluster": "WebCore",
+   "port_folder": false,
+   "errors": 1,
+   "first": "31: 'epoxy/gl.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/graphics/egl/GLFenceEGL.cpp",
+   "cluster": "WebCore",
+   "port_folder": false,
+   "errors": 1,
+   "first": "28: 'epoxy/egl.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/graphics/glib/IconGLib.cpp",
+   "cluster": "WebCore",
+   "port_folder": true,
+   "errors": 1,
+   "first": "34: 'gio/gio.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/graphics/egl/PlatformDisplaySurfaceless.cpp",
+   "cluster": "WebCore",
+   "port_folder": false,
+   "errors": 1,
+   "first": "30: 'epoxy/egl.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/graphics/skia/PlatformDisplaySkia.cpp",
+   "cluster": "WebCore",
+   "port_folder": true,
+   "errors": 1,
+   "first": "43: 'epoxy/egl.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "freebsd15-amd64-noglib/Skia/Headers/top/skia/ports/SkFontMgr_fontconfig.h",
+   "cluster": "derived:freebsd15-amd64-noglib",
+   "port_folder": true,
+   "errors": 1,
+   "first": "11: 'fontconfig/fontconfig.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/graphics/skia/SkiaBackingStore.cpp",
+   "cluster": "WebCore",
+   "port_folder": true,
+   "errors": 1,
+   "first": "49: 'epoxy/gl.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/graphics/skia/SkiaUtilities.cpp",
+   "cluster": "WebCore",
+   "port_folder": true,
+   "errors": 1,
+   "first": "51: 'epoxy/gl.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/graphics/skia/SkiaSystemFallbackFontCache.cpp",
+   "cluster": "WebCore",
+   "port_folder": true,
+   "errors": 1,
+   "first": "31: 'fontconfig/fontconfig.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  },
+  {
+   "file": "Source/WebCore/platform/network/glib/NetworkStateNotifierGLib.cpp",
+   "cluster": "WebCore",
+   "port_folder": true,
+   "errors": 1,
+   "first": "22: 'gio/gio.h' file not found",
+   "msgs": [
+    [
+     "'X' file not found",
+     1
+    ]
+   ]
+  }
+ ]
+}

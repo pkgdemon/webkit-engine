@@ -1,0 +1,3 @@
+<!doctype html><title>redirect</title><script>
+fetch('/redirect').then(async r => { const t = await r.text(); document.title = (r.redirected && r.url.endsWith('/target.txt') && t.trim() == 'target ok' ? 'DONE redirect: ' : 'FAIL redirect: ') + r.status + ' ' + r.url + ' ' + t.trim(); }).catch(e => document.title = 'FAIL ' + e);
+</script>

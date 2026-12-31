@@ -1,0 +1,30 @@
+diff --git a/recipes/ORDER b/recipes/ORDER
+index 105b9e2..d6c58a9 100644
+--- a/recipes/ORDER
++++ b/recipes/ORDER
+@@ -17,6 +17,7 @@ pcre2
+ glib
+ nghttp2
+ libpsl
++curl
+ glib-networking
+ libsoup
+ dav1d
+diff --git a/recipes/curl.env b/recipes/curl.env
+new file mode 100644
+index 0000000..741cb43
+--- /dev/null
++++ b/recipes/curl.env
+@@ -0,0 +1,12 @@
++# curl: HTTP for WebKit's curl network stack (WebCore/platform/network/curl),
++# in place of libsoup. Static, hidden inside libWPEWebKit. TLS from the
++# runtime OpenSSL, HTTP/2 from nghttp2, cookie domains from libpsl, content
++# encodings from brotli, zstd and zlib; threaded resolver. WebKit sets the
++# certificate bundle itself (CurlSSLHandle), so none is built in.
++NAME=curl
++VERSION=8.24.0
++URL=https://curl.se/download/curl-8.24.0.tar.xz
++SHA256=fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174
++BUILD=cmake
++OPTIONS="-DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON -DBUILD_CURL_EXE=OFF -DBUILD_TESTING=OFF -DBUILD_LIBCURL_DOCS=OFF -DBUILD_MISC_DOCS=OFF -DENABLE_CURL_MANUAL=OFF -DCURL_USE_OPENSSL=ON -DUSE_NGHTTP2=ON -DUSE_NGTCP2=OFF -DUSE_QUICHE=OFF -DCURL_USE_LIBPSL=ON -DCURL_BROTLI=ON -DCURL_ZSTD=ON -DCURL_ZLIB=ON -DENABLE_THREADED_RESOLVER=ON -DENABLE_ARES=OFF -DCURL_USE_LIBSSH2=OFF -DCURL_USE_LIBSSH=OFF -DUSE_LIBIDN2=OFF -DCURL_USE_GSSAPI=OFF -DCURL_DISABLE_LDAP=ON -DCURL_DISABLE_LDAPS=ON -DUSE_LIBRTMP=OFF -DCURL_CA_BUNDLE=none -DCURL_CA_PATH=none"
++LINK="-lcurl"

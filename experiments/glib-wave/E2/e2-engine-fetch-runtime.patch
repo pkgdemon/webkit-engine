@@ -1,0 +1,17 @@
+diff --git a/scripts/fetch-runtime.sh b/scripts/fetch-runtime.sh
+index fe6bd53..6c0af0b 100755
+--- a/scripts/fetch-runtime.sh
++++ b/scripts/fetch-runtime.sh
+@@ -114,6 +114,12 @@ freebsd)
+ 	system=FreeBSD
+ 	pcdirs="$pcdirs:$sysroot/usr/libdata/pkgconfig:$sysroot/usr/local/libdata/pkgconfig"
+ 	defs="$defs -idirafter $sysroot/usr/local/include"
++	# curl's CMake package links brotli, zstd, nghttp2 and libpsl by name
++	# (-lbrotlidec, ...); the runtime's static ones must win over the
++	# sysroot's /usr/local/lib/*.so (FreeBSD packages).
++	for a in brotlidec brotlicommon zstd nghttp2 psl; do
++		[ ! -f "$sysroot$prefix/lib/lib$a.a" ] || ln -sfn "$sysroot$prefix/lib/lib$a.a" "$static/lib$a.a"
++	done
+ 	ld="-fuse-ld=lld -L$static -L$libcxx/lib -L$sysroot/usr/local/lib -Wl,-rpath-link,$sysroot/usr/local/lib -Wl,--exclude-libs=$hidden"
+ 	;;
+ *) die "unknown OS $OS" ;;

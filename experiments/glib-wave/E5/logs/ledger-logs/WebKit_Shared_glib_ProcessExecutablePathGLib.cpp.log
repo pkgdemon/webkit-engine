@@ -1,0 +1,38 @@
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/ProcessExecutablePathGLib.cpp:30:
+[1m/build/e5/poison/glib.h:1:2: [0m[0;1;31merror: [0m[1m"GLIB-POISON: <glib.h> included"[0m
+    1 | #error [0;32m"GLIB-POISON: <glib.h> included"[0m
+      | [0;1;32m ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/ProcessExecutablePathGLib.cpp:33:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/RelocatedInstallPath.h:29:
+[1m/build/e5/poison/glib.h:1:2: [0m[0;1;31merror: [0m[1m"GLIB-POISON: <glib.h> included"[0m
+    1 | #error [0;32m"GLIB-POISON: <glib.h> included"[0m
+      | [0;1;32m ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/ProcessExecutablePathGLib.cpp:33:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/RelocatedInstallPath.h:47:24: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_path_get_dirname'[0m
+   47 |         [0;34mchar[0m* result = g_path_get_dirname(resolved);[0m
+      | [0;1;32m                       ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/RelocatedInstallPath.h:66:23: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_strconcat'[0m
+   66 |         [0;34mchar[0m* moved = g_strconcat(loadedDirectory, path + prefixLength, [0;32mnullptr[0m);[0m
+      | [0;1;32m                      ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/RelocatedInstallPath.h:67:32: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'G_FILE_TEST_EXISTS'[0m
+   67 |         [0;34mif[0m (g_file_test(moved, G_FILE_TEST_EXISTS))[0m
+      | [0;1;32m                               ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/RelocatedInstallPath.h:69:9: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_free'; did you mean 'free'?[0m
+   69 |         g_free(moved);[0m
+      | [0;1;32m        ^~~~~~
+[0m      | [0;32m        free
+[0m[1m/build/webkit-engine/out/toolchains/freebsd15-amd64-nogst/3c30f5f11445-7cf0d453ce3e/sysroot/usr/include/stdlib.h:96:7: [0m[0;1;36mnote: [0m'free' declared here[0m
+   96 | [0;34mvoid[0m     free([0;34mvoid[0m *);[0m
+      | [0;1;32m         ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/ProcessExecutablePathGLib.cpp:33:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/glib/RelocatedInstallPath.h:71:12: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_strdup'; did you mean 'strdup'?[0m
+   71 |     [0;34mreturn[0m g_strdup(path);[0m
+      | [0;1;32m           ^~~~~~~~
+[0m      | [0;32m           strdup
+[0m[1m/build/webkit-engine/out/toolchains/freebsd15-amd64-nogst/3c30f5f11445-7cf0d453ce3e/sysroot/usr/include/string.h:95:7: [0m[0;1;36mnote: [0m'strdup' declared here[0m
+   95 | [0;34mchar[0m    *strdup([0;34mconst[0m [0;34mchar[0m *) __malloc_like;[0m
+      | [0;1;32m         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/ProcessExecutablePathGLib.cpp:66:18: [0m[0;1;31merror: [0m[1mno template named 'GUniquePtr'[0m
+   66 |     [0;34mstatic[0m [0;34mconst[0m GUniquePtr<[0;34mchar[0m> execDirectory(relocatedInstallPath(PKGLIBEXECDIR, LIBDIR));[0m
+      | [0;1;32m                 ^
+[0m8 errors generated.

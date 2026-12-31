@@ -1,0 +1,43 @@
+{
+  "experiment": "E5",
+  "date": "2026-12-31",
+  "clone": "NextBSD/wave-reads at /build/wave/reads",
+  "method": "syntax-only compile of real rt6 compile commands with USE_GLIB=0 USE_SOUP=0 USE_CURL=1, ENABLE_WPE_PLATFORM=1, GLib/WPEPlatform include paths removed and poison headers; harness in cc.sh/filter.py/batch.sh",
+  "new_files": {"count": 12, "lines": 1909, "all_compile_glib_off": true, "patch": "gnustep-new-files.patch"},
+  "shared_edits": {"files": 14, "added": 32, "removed": 13, "patch": "shared-edits.patch",
+    "e5_g45_only": {"files": 7, "lines_changed": 26},
+    "known_still_needed": [
+      "UIProcess/glib/ScreenManager.h:59 (~6)",
+      "UIProcess/glib/DisplayVBlankMonitor.cpp factory (~4)",
+      "UIProcess/glib/DisplayVBlankMonitorThreaded.cpp:40 (2)",
+      "UserMessage IPC retag WebPageProxy.messages.in:647-648, WebPageProxy.h:3656 (~20)",
+      "WebProcess/glib/WebProcessGLib.cpp display split (~20)"
+    ],
+    "estimate_total": {"files": 13, "lines": [80, 100]},
+    "option2_estimate": {"files": [15, 20], "lines": [150, 300]}
+  },
+  "compile_ledger": {"checked": 55, "compile": 29, "fail": 26, "file": "ledger-raw.txt"},
+  "findings": [
+    "Generated AcceleratedBackingStoreMessageReceiver fixes the class name: gnustep class must be WebKit::AcceleratedBackingStore in UIProcess/gnustep/AcceleratedBackingStore.h",
+    "ArgumentCoders.h includes RendererBufferFormat.h only under USE(GLIB): web-process AcceleratedSurface.cpp fails GLib-off",
+    "NativeWeb{Mouse,Wheel,Keyboard}Event Init constructors are private: 3-line create() per header",
+    "WebKeyboardEventWPE.cpp (1330 lines) reusable with a 5-line include change; WPEKeysyms.h is plain macros",
+    "AXCoreObject.h m_wrapper undeclared with ATSPI off on WPE (G0.8 is real)",
+    "DisplayVBlankMonitorTimer and the DisplayVBlankMonitor factory do not compile GLib-off (option2 said GLib-free)",
+    "WebProcessGLib.cpp does not compile GLib-off; option2 said keep",
+    "USE_GBM=OFF in all targets compiles out preferredBufferFormats (WebPageProxyWPE.cpp:129-197): G4.9 modifier negotiation needs USE_GBM on",
+    "framework must now send FrameDone/ReleaseBuffer itself (headless WPEView did it); hold release until X/WindowServer stops reading",
+    "WebInspectorUIProxy needs gnustep platform stubs to link"
+  ],
+  "framework_buffer_struct": "WKGNUstepBuffer {identifier, type, width, height, fourcc, planeCount, fds[4], offsets[4], strides[4], modifier, usage, data, size, stride, embedderData} + renderBuffer(view, buffer, damage, n, renderingFence) / bufferDestroyed / buffersChanged; WKGNUstepViewBufferRendered, WKGNUstepViewReleaseBuffer(id, releaseFence)",
+  "plan_changes": [
+    {"story": "G4.1", "change": "grows slightly", "lines": 460},
+    {"story": "G4.2", "change": "holds", "lines": 1400},
+    {"story": "G4.3", "change": "shrinks", "lines": 210, "note": "plus vendored WPEKeyUnicode table"},
+    {"story": "G4.4", "change": "holds/slight growth", "note": "+ScreenManager/DisplayVBlankMonitor patches, +WebInspectorUIProxy stubs ~120"},
+    {"story": "G4.5", "change": "shrinks", "size": "S/M", "files": 13, "lines": [80, 100]},
+    {"story": "G4.6", "change": "holds; scope note", "note": "framework owns FrameDone/release and fence wait"},
+    {"story": "G4.10", "change": "new", "title": "USE_GBM on and preferred buffer formats live (dependency of G4.9)", "size": "S/M"},
+    {"story": "G2.5", "change": "new (shared with E3)", "title": "process-platform twins incl. WebProcessGLib display split", "lines": 650}
+  ]
+}

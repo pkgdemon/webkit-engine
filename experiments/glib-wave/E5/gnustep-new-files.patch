@@ -1,0 +1,1981 @@
+diff --git a/Source/WebKit/Shared/gnustep/WebEventFactoryGNUstep.cpp b/Source/WebKit/Shared/gnustep/WebEventFactoryGNUstep.cpp
+new file mode 100644
+index 0000000000..53e8c7dddf
+--- /dev/null
++++ b/Source/WebKit/Shared/gnustep/WebEventFactoryGNUstep.cpp
+@@ -0,0 +1,171 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * SPDX-License-Identifier: BSD-2-Clause
++ *
++ * Experiment (wave E5): Shared/wpe/WebEventFactoryWPE.cpp for plain C event
++ * structs (WKGNUstepView.h). NativeWeb{Mouse,Wheel,Keyboard}Event have a
++ * generic `explicit NativeWebXEvent(WebXEventInit&&)` constructor, so no
++ * header patch is needed for them (only NativeWebTouchEvent stores a GObject).
++ */
++
++#include "config.h"
++#include "WebEventFactoryGNUstep.h"
++
++#include "NativeWebKeyboardEvent.h"
++#include "NativeWebMouseEvent.h"
++#include "NativeWebWheelEvent.h"
++#include "WebEventConversion.h"
++#include <WebCore/PointerEventTypeNames.h>
++#include <WebCore/PointerID.h>
++#include <WebCore/Scrollbar.h>
++#include <wtf/MonotonicTime.h>
++
++namespace WebKit {
++
++using namespace WebCore;
++
++static MonotonicTime timeFor(uint32_t ms)
++{
++    return ms ? monotonicTimeForEventTimeInMilliseconds(ms) : MonotonicTime::now();
++}
++
++static OptionSet<WebEventModifier> modifiersFrom(uint32_t m)
++{
++    OptionSet<WebEventModifier> modifiers;
++    if (m & kWKGNUstepModifierControl)
++        modifiers.add(WebEventModifier::ControlKey);
++    if (m & kWKGNUstepModifierShift)
++        modifiers.add(WebEventModifier::ShiftKey);
++    if (m & kWKGNUstepModifierAlt)
++        modifiers.add(WebEventModifier::AltKey);
++    if (m & kWKGNUstepModifierMeta)
++        modifiers.add(WebEventModifier::MetaKey);
++    if (m & kWKGNUstepModifierCapsLock)
++        modifiers.add(WebEventModifier::CapsLockKey);
++    return modifiers;
++}
++
++static WebMouseEventButton buttonFrom(uint32_t button)
++{
++    switch (button) {
++    case 1: return WebMouseEventButton::Left;
++    case 2: return WebMouseEventButton::Middle;
++    case 3: return WebMouseEventButton::Right;
++    }
++    return WebMouseEventButton::None;
++}
++
++static WebMouseEventButton buttonFromModifiers(uint32_t m)
++{
++    if (m & kWKGNUstepModifierButton1)
++        return WebMouseEventButton::Left;
++    if (m & kWKGNUstepModifierButton2)
++        return WebMouseEventButton::Middle;
++    if (m & kWKGNUstepModifierButton3)
++        return WebMouseEventButton::Right;
++    return WebMouseEventButton::None;
++}
++
++static unsigned short pressedButtons(uint32_t m)
++{
++    unsigned short buttons = 0;
++    if (m & kWKGNUstepModifierButton1)
++        buttons |= 1;
++    if (m & kWKGNUstepModifierButton2)
++        buttons |= 4;
++    if (m & kWKGNUstepModifierButton3)
++        buttons |= 2;
++    return buttons;
++}
++
++Ref<NativeWebMouseEvent> createNativeWebMouseEvent(const WKGNUstepMouseEvent& event)
++{
++    WebEventType type = WebEventType::MouseMove;
++    auto button = WebMouseEventButton::None;
++    unsigned clickCount = 0;
++    switch (event.type) {
++    case kWKGNUstepMouseDown:
++        type = WebEventType::MouseDown;
++        button = buttonFrom(event.button);
++        clickCount = event.clickCount;
++        break;
++    case kWKGNUstepMouseUp:
++        type = WebEventType::MouseUp;
++        button = buttonFrom(event.button);
++        clickCount = event.clickCount;
++        break;
++    default:
++        button = buttonFromModifiers(event.modifiers);
++        break;
++    }
++    IntPoint position { clampTo<int>(event.x), clampTo<int>(event.y) };
++    WebMouseEventInit init {
++        { type, modifiersFrom(event.modifiers), timeFor(event.timeMs) },
++        {
++            .button = button,
++            .buttons = pressedButtons(event.modifiers),
++            .position = position,
++            .globalPosition = position,
++            .deltaX = static_cast<float>(event.deltaX),
++            .deltaY = static_cast<float>(event.deltaY),
++            .deltaZ = 0,
++            .clickCount = static_cast<int32_t>(clickCount),
++            .force = 0,
++            .inputSource = WebEventInputSource::Default,
++            .canInitiateDrag = WebCore::PlatformMouseEvent::CanInitiateDrag::Yes,
++            .syntheticClickType = WebMouseEventSyntheticClickType::NoTap,
++            .pointerId = WebCore::mousePointerID,
++            .pointerType = WebCore::mousePointerEventType(),
++            .gestureWasCancelled = GestureWasCancelled::No,
++            .unadjustedMovementDelta = { },
++            .coalescedEvents = { },
++        }
++    };
++    return NativeWebMouseEvent::create(WTF::move(init));
++}
++
++Ref<NativeWebKeyboardEvent> createNativeWebKeyboardEvent(const WKGNUstepKeyEvent& event)
++{
++    String text = event.text ? String::fromUTF8(event.text) : WebKeyboardEvent::singleCharacterStringForWPEKeyval(event.keyval);
++    WebKeyboardEventInit init {
++        { event.pressed ? WebEventType::KeyDown : WebEventType::KeyUp, modifiersFrom(event.modifiers), timeFor(event.timeMs) },
++        {
++            .text = text,
++            .key = WebKeyboardEvent::keyValueStringForWPEKeyval(event.keyval),
++            .code = WebKeyboardEvent::keyCodeStringForWPEKeycode(event.hardwareKeycode),
++            .keyIdentifier = WebKeyboardEvent::keyIdentifierForWPEKeyval(event.keyval),
++            .windowsVirtualKeyCode = WebKeyboardEvent::windowsKeyCodeForWPEKeyval(event.keyval),
++            .nativeVirtualKeyCode = static_cast<int>(event.keyval),
++            .handledByInputMethod = false,
++            .preeditUnderlines = std::nullopt,
++            .preeditSelectionRange = std::nullopt,
++            .isAutoRepeat = event.isAutoRepeat,
++            .isKeypad = false,
++        }
++    };
++    return NativeWebKeyboardEvent::create(WTF::move(init));
++}
++
++Ref<NativeWebWheelEvent> createNativeWebWheelEvent(const WKGNUstepWheelEvent& event)
++{
++    IntPoint position { clampTo<int>(event.x), clampTo<int>(event.y) };
++    FloatSize delta(-event.deltaX, -event.deltaY);
++    FloatSize ticks = event.precise ? FloatSize(delta.width() / Scrollbar::pixelsPerLineStep(), delta.height() / Scrollbar::pixelsPerLineStep()) : FloatSize(-event.deltaX, -event.deltaY);
++    WebWheelEventInit init {
++        { WebEventType::Wheel, modifiersFrom(event.modifiers), timeFor(event.timeMs) },
++        {
++            .position = position,
++            .globalPosition = position,
++            .delta = delta,
++            .wheelTicks = ticks,
++            .granularity = WebWheelEvent::Granularity::ScrollByPixelWheelEvent,
++            .phase = event.isStop ? WebWheelEvent::Phase::Ended : WebWheelEvent::Phase::Changed,
++            .momentumPhase = WebWheelEvent::Phase::None,
++            .hasPreciseScrollingDeltas = event.precise,
++        }
++    };
++    return NativeWebWheelEvent::create(WTF::move(init));
++}
++
++} // namespace WebKit
+diff --git a/Source/WebKit/Shared/gnustep/WebEventFactoryGNUstep.h b/Source/WebKit/Shared/gnustep/WebEventFactoryGNUstep.h
+new file mode 100644
+index 0000000000..0bc8b6e08c
+--- /dev/null
++++ b/Source/WebKit/Shared/gnustep/WebEventFactoryGNUstep.h
+@@ -0,0 +1,22 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * SPDX-License-Identifier: BSD-2-Clause
++ */
++
++#pragma once
++
++#include "WKGNUstepView.h"
++#include <wtf/Ref.h>
++
++namespace WebKit {
++
++class NativeWebKeyboardEvent;
++class NativeWebMouseEvent;
++class NativeWebWheelEvent;
++
++Ref<NativeWebMouseEvent> createNativeWebMouseEvent(const WKGNUstepMouseEvent&);
++Ref<NativeWebWheelEvent> createNativeWebWheelEvent(const WKGNUstepWheelEvent&);
++Ref<NativeWebKeyboardEvent> createNativeWebKeyboardEvent(const WKGNUstepKeyEvent&);
++
++} // namespace WebKit
+diff --git a/Source/WebKit/UIProcess/API/C/gnustep/WKGNUstepView.cpp b/Source/WebKit/UIProcess/API/C/gnustep/WKGNUstepView.cpp
+new file mode 100644
+index 0000000000..385c8525f9
+--- /dev/null
++++ b/Source/WebKit/UIProcess/API/C/gnustep/WKGNUstepView.cpp
+@@ -0,0 +1,114 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * SPDX-License-Identifier: BSD-2-Clause
++ */
++
++#include "config.h"
++#include "WKGNUstepView.h"
++
++#include "APIPageConfiguration.h"
++#include "ViewGNUstep.h"
++#include "WKAPICast.h"
++
++using namespace WebKit;
++
++static WKGNUstep::View& toImpl(WKGNUstepViewRef view)
++{
++    return *reinterpret_cast<WKGNUstep::View*>(view);
++}
++
++WKGNUstepViewRef WKGNUstepViewCreate(WKPageConfigurationRef configuration)
++{
++    return WKGNUstep::View::create(*toImpl(configuration)).leakRef().toAPI();
++}
++
++void WKGNUstepViewRelease(WKGNUstepViewRef view)
++{
++    toImpl(view).deref();
++}
++
++WKPageRef WKGNUstepViewGetPage(WKGNUstepViewRef view)
++{
++    return toAPI(&toImpl(view).page());
++}
++
++void WKGNUstepViewSetClient(WKGNUstepViewRef view, const WKGNUstepViewClientBase* client)
++{
++    toImpl(view).setClient(client);
++}
++
++void WKGNUstepViewSetSize(WKGNUstepViewRef view, int32_t width, int32_t height)
++{
++    toImpl(view).setSize({ width, height });
++}
++
++void WKGNUstepViewSetScale(WKGNUstepViewRef view, double scale)
++{
++    toImpl(view).setDeviceScaleFactor(scale);
++}
++
++void WKGNUstepViewSetFocused(WKGNUstepViewRef view, bool on)
++{
++    toImpl(view).setViewState(WebCore::ActivityState::IsFocused, on);
++}
++
++void WKGNUstepViewSetVisible(WKGNUstepViewRef view, bool on)
++{
++    toImpl(view).setViewState(WebCore::ActivityState::IsVisible, on);
++}
++
++void WKGNUstepViewSetWindowActive(WKGNUstepViewRef view, bool on)
++{
++    toImpl(view).setViewState(WebCore::ActivityState::WindowIsActive, on);
++}
++
++void WKGNUstepViewSetInWindow(WKGNUstepViewRef view, bool on)
++{
++    toImpl(view).setViewState(WebCore::ActivityState::IsInWindow, on);
++}
++
++void WKGNUstepViewSetDRMDevice(WKGNUstepViewRef view, const char* primaryNode, const char* renderNode)
++{
++    toImpl(view).setDRMDevice(primaryNode, renderNode);
++}
++
++void WKGNUstepViewSetPreferredBufferFormats(WKGNUstepViewRef view, uint32_t usage, const uint32_t* fourccs, const uint64_t* modifiers, size_t count)
++{
++    toImpl(view).setPreferredBufferFormats(usage, unsafeMakeSpan(fourccs, count), unsafeMakeSpan(modifiers, count));
++}
++
++void WKGNUstepViewBufferRendered(WKGNUstepViewRef view, uint64_t bufferIdentifier)
++{
++    toImpl(view).bufferRendered(bufferIdentifier);
++}
++
++void WKGNUstepViewReleaseBuffer(WKGNUstepViewRef view, uint64_t bufferIdentifier, int releaseFence)
++{
++    toImpl(view).releaseBuffer(bufferIdentifier, releaseFence);
++}
++
++void WKGNUstepViewSendMouseEvent(WKGNUstepViewRef view, const WKGNUstepMouseEvent* event)
++{
++    toImpl(view).handleMouseEvent(*event);
++}
++
++void WKGNUstepViewSendWheelEvent(WKGNUstepViewRef view, const WKGNUstepWheelEvent* event)
++{
++    toImpl(view).handleWheelEvent(*event);
++}
++
++void WKGNUstepViewSendKeyEvent(WKGNUstepViewRef view, const WKGNUstepKeyEvent* event)
++{
++    toImpl(view).handleKeyEvent(*event);
++}
++
++void WKGNUstepViewCommitText(WKGNUstepViewRef, const char*)
++{
++    // FIXME: WebPageProxy::confirmComposition, as InputMethodFilter does on WPE.
++}
++
++void WKGNUstepViewSetPreedit(WKGNUstepViewRef, const char*, uint32_t, uint32_t)
++{
++    // FIXME: WebPageProxy::setComposition.
++}
+diff --git a/Source/WebKit/UIProcess/API/C/gnustep/WKGNUstepView.h b/Source/WebKit/UIProcess/API/C/gnustep/WKGNUstepView.h
+new file mode 100644
+index 0000000000..6e3e91a59e
+--- /dev/null
++++ b/Source/WebKit/UIProcess/API/C/gnustep/WKGNUstepView.h
+@@ -0,0 +1,171 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * SPDX-License-Identifier: BSD-2-Clause
++ *
++ * Experiment (wave E5): the plain C view contract that replaces WPEView,
++ * WPEBuffer, WPEEvent and WPEDisplay for the gnustep backend. No GLib and
++ * no GObject: buffers are structs, signals are a versioned callback table,
++ * properties are setters. Shape copied from PlayStation's WKViewClient
++ * (API/C/playstation/WKViewClient.h) and from WPEView's vfunc/signal set.
++ */
++
++#ifndef WKGNUstepView_h
++#define WKGNUstepView_h
++
++#include <WebKit/WKBase.h>
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++typedef struct OpaqueWKGNUstepView* WKGNUstepViewRef;
++
++typedef struct {
++    int32_t x, y, width, height;
++} WKGNUstepRect;
++
++/* ---- frames --------------------------------------------------------- */
++
++typedef enum {
++    kWKGNUstepBufferDMABuf = 1,
++    kWKGNUstepBufferSharedMemory = 2,
++} WKGNUstepBufferType;
++
++enum { kWKGNUstepBufferMaxPlanes = 4 };
++
++typedef struct WKGNUstepBuffer {
++    uint64_t identifier;            /* WebKit's RendererBufferIdentifier */
++    WKGNUstepBufferType type;
++    int32_t width, height;
++    uint32_t fourcc;                /* DRM fourcc; SHM is always DRM_FORMAT_ARGB8888 */
++    /* dmabuf: WebKit owns the fds for the buffer's lifetime; dup() to keep them. */
++    uint32_t planeCount;
++    int fds[kWKGNUstepBufferMaxPlanes];
++    uint32_t offsets[kWKGNUstepBufferMaxPlanes];
++    uint32_t strides[kWKGNUstepBufferMaxPlanes];
++    uint64_t modifier;
++    uint32_t usage;                 /* 0 rendering, 1 mapping, 2 scanout */
++    /* shared memory: mapped read-only by WebKit for the buffer's lifetime. */
++    const void* data;
++    size_t size;
++    uint32_t stride;
++    /* Free for the embedder (replaces g_object_set_qdata on WPEBuffer). */
++    void* embedderData;
++} WKGNUstepBuffer;
++
++typedef struct WKGNUstepViewClientBase {
++    int version;
++    const void* clientInfo;
++} WKGNUstepViewClientBase;
++
++typedef struct WKGNUstepViewClientV0 {
++    WKGNUstepViewClientBase base;
++
++    /* Frames. renderBuffer is wpe_view_render_buffer: show `buffer`; damage may be
++     * empty (= whole buffer). renderingFence is a sync_file fd the embedder owns and
++     * must wait on before reading, or -1 when WebKit already waited. Return false to
++     * discard. When shown, call WKGNUstepViewBufferRendered (= FrameDone), and later
++     * WKGNUstepViewReleaseBuffer when the buffer may be drawn into again. */
++    bool (*renderBuffer)(WKGNUstepViewRef, WKGNUstepBuffer*, const WKGNUstepRect* damage, size_t damageCount, int renderingFence, const void* clientInfo);
++    void (*buffersChanged)(WKGNUstepViewRef, WKGNUstepBuffer* const* buffers, size_t count, const void* clientInfo);
++    void (*bufferDestroyed)(WKGNUstepViewRef, WKGNUstepBuffer*, const void* clientInfo);
++
++    /* View chrome WPEView did through GObject signals and vfuncs. */
++    void (*setCursor)(WKGNUstepViewRef, const char* cssName, const void* clientInfo);
++    bool (*lockPointer)(WKGNUstepViewRef, bool lock, const void* clientInfo);
++    void (*enterFullScreen)(WKGNUstepViewRef, bool enter, const void* clientInfo);
++    void (*setInputMethodState)(WKGNUstepViewRef, bool enabled, uint32_t purpose, uint32_t hints, const void* clientInfo);
++    void (*setCaretRect)(WKGNUstepViewRef, WKGNUstepRect, const void* clientInfo);
++    void (*themeColorChanged)(WKGNUstepViewRef, const void* clientInfo);
++} WKGNUstepViewClientV0;
++
++/* ---- input (plain structs instead of WPEEvent) ---------------------- */
++
++typedef enum {
++    kWKGNUstepModifierControl = 1 << 0,
++    kWKGNUstepModifierShift = 1 << 1,
++    kWKGNUstepModifierAlt = 1 << 2,
++    kWKGNUstepModifierMeta = 1 << 3,
++    kWKGNUstepModifierCapsLock = 1 << 4,
++    kWKGNUstepModifierButton1 = 1 << 8,
++    kWKGNUstepModifierButton2 = 1 << 9,
++    kWKGNUstepModifierButton3 = 1 << 10,
++} WKGNUstepModifiers;
++
++typedef enum {
++    kWKGNUstepMouseMove = 1,
++    kWKGNUstepMouseDown,
++    kWKGNUstepMouseUp,
++    kWKGNUstepMouseEnter,
++    kWKGNUstepMouseLeave,
++} WKGNUstepMouseEventType;
++
++typedef struct {
++    WKGNUstepMouseEventType type;
++    uint32_t timeMs;
++    double x, y;                    /* view coordinates, logical pixels */
++    double deltaX, deltaY;          /* pointer-lock motion */
++    uint32_t button;                /* 1 left, 2 middle, 3 right, 8/9 back/forward */
++    uint32_t clickCount;
++    uint32_t modifiers;
++} WKGNUstepMouseEvent;
++
++typedef struct {
++    uint32_t timeMs;
++    double x, y;
++    double deltaX, deltaY;          /* pixels, positive is down/right */
++    bool precise;                   /* touchpad */
++    bool isStop;                    /* momentum end */
++    uint32_t modifiers;
++} WKGNUstepWheelEvent;
++
++typedef struct {
++    bool pressed;
++    uint32_t timeMs;
++    uint32_t keyval;                /* WPE_KEY_* values (XKB keysyms) */
++    uint32_t hardwareKeycode;
++    uint32_t modifiers;
++    const char* text;               /* UTF-8, may be NULL */
++    bool isAutoRepeat;
++} WKGNUstepKeyEvent;
++
++/* ---- view ----------------------------------------------------------- */
++
++WK_EXPORT WKGNUstepViewRef WKGNUstepViewCreate(WKPageConfigurationRef);
++WK_EXPORT void WKGNUstepViewRelease(WKGNUstepViewRef);
++WK_EXPORT WKPageRef WKGNUstepViewGetPage(WKGNUstepViewRef);
++WK_EXPORT void WKGNUstepViewSetClient(WKGNUstepViewRef, const WKGNUstepViewClientBase*);
++
++WK_EXPORT void WKGNUstepViewSetSize(WKGNUstepViewRef, int32_t width, int32_t height);
++WK_EXPORT void WKGNUstepViewSetScale(WKGNUstepViewRef, double deviceScaleFactor);
++WK_EXPORT void WKGNUstepViewSetFocused(WKGNUstepViewRef, bool);
++WK_EXPORT void WKGNUstepViewSetVisible(WKGNUstepViewRef, bool);
++WK_EXPORT void WKGNUstepViewSetWindowActive(WKGNUstepViewRef, bool);
++WK_EXPORT void WKGNUstepViewSetInWindow(WKGNUstepViewRef, bool);
++
++/* Buffer negotiation (replaces wpe_display_get_drm_device and
++ * wpe_view_get_preferred_buffer_formats). Call before the first page load; a
++ * later call re-sends PreferredBufferFormatsDidChange. Formats are pairs. */
++WK_EXPORT void WKGNUstepViewSetDRMDevice(WKGNUstepViewRef, const char* primaryNode, const char* renderNode);
++WK_EXPORT void WKGNUstepViewSetPreferredBufferFormats(WKGNUstepViewRef, uint32_t usage, const uint32_t* fourccs, const uint64_t* modifiers, size_t count);
++
++/* Frame return path. */
++WK_EXPORT void WKGNUstepViewBufferRendered(WKGNUstepViewRef, uint64_t bufferIdentifier);
++WK_EXPORT void WKGNUstepViewReleaseBuffer(WKGNUstepViewRef, uint64_t bufferIdentifier, int releaseFence);
++
++/* Input. */
++WK_EXPORT void WKGNUstepViewSendMouseEvent(WKGNUstepViewRef, const WKGNUstepMouseEvent*);
++WK_EXPORT void WKGNUstepViewSendWheelEvent(WKGNUstepViewRef, const WKGNUstepWheelEvent*);
++WK_EXPORT void WKGNUstepViewSendKeyEvent(WKGNUstepViewRef, const WKGNUstepKeyEvent*);
++WK_EXPORT void WKGNUstepViewCommitText(WKGNUstepViewRef, const char* utf8);
++WK_EXPORT void WKGNUstepViewSetPreedit(WKGNUstepViewRef, const char* utf8, uint32_t cursorBegin, uint32_t cursorEnd);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif /* WKGNUstepView_h */
+diff --git a/Source/WebKit/UIProcess/gnustep/AcceleratedBackingStore.cpp b/Source/WebKit/UIProcess/gnustep/AcceleratedBackingStore.cpp
+new file mode 100644
+index 0000000000..ddf8003523
+--- /dev/null
++++ b/Source/WebKit/UIProcess/gnustep/AcceleratedBackingStore.cpp
+@@ -0,0 +1,272 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * SPDX-License-Identifier: BSD-2-Clause
++ *
++ * Experiment (wave E5). Derived from UIProcess/wpe/AcceleratedBackingStore.cpp
++ * (Igalia, BSD-2-Clause): same message handling, no GObject.
++ */
++
++#include "config.h"
++#include "AcceleratedBackingStore.h"
++
++#include "AcceleratedBackingStoreMessages.h"
++#include "AcceleratedSurfaceMessages.h"
++#include "ViewGNUstep.h"
++#include "ViewSnapshotStore.h"
++#include "WebPageProxy.h"
++#include "WebProcessProxy.h"
++#include <WebCore/ShareableBitmap.h>
++#include <wtf/TZoneMallocInlines.h>
++
++#if USE(LIBDRM)
++#include <drm_fourcc.h>
++#endif
++
++WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_BEGIN
++#include <skia/core/SkColorSpace.h>
++#include <skia/core/SkImage.h>
++#include <skia/core/SkPixmap.h>
++WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_END
++
++namespace WebKit {
++
++WTF_MAKE_TZONE_ALLOCATED_IMPL(AcceleratedBackingStore);
++WTF_MAKE_TZONE_ALLOCATED_IMPL(AcceleratedBackingStore::Buffer);
++
++static_assert(sizeof(WebCore::IntRect) == sizeof(WKGNUstepRect));
++
++Ref<AcceleratedBackingStore> AcceleratedBackingStore::create(WebPageProxy& webPage, WKGNUstep::View& view)
++{
++    return adoptRef(*new AcceleratedBackingStore(webPage, view));
++}
++
++AcceleratedBackingStore::AcceleratedBackingStore(WebPageProxy& webPage, WKGNUstep::View& view)
++    : m_webPage(webPage)
++    , m_view(view)
++    , m_fenceMonitor([this] {
++        if (m_webPage && m_pendingBuffer)
++            renderPendingBuffer({ });
++    })
++    , m_legacyMainFrameProcess(webPage.legacyMainFrameProcess())
++{
++}
++
++AcceleratedBackingStore::~AcceleratedBackingStore()
++{
++    updateSurfaceID(0);
++}
++
++void AcceleratedBackingStore::updateSurfaceID(uint64_t surfaceID)
++{
++    if (m_surfaceID == surfaceID)
++        return;
++
++    if (m_surfaceID) {
++        if (auto id = std::exchange(m_pendingBuffer, std::nullopt)) {
++            discardBuffer(*id);
++            m_pendingDamageRects = { };
++        }
++        for (auto& buffer : m_buffers.values()) {
++            if (m_view.client().bufferDestroyed)
++                m_view.client().bufferDestroyed(m_view.toAPI(), &buffer->info, m_view.client().base.clientInfo);
++        }
++        m_buffers.clear();
++        m_committedBuffer = std::nullopt;
++        if (RefPtr process = m_legacyMainFrameProcess.get())
++            process->removeMessageReceiver(Messages::AcceleratedBackingStore::messageReceiverName(), m_surfaceID);
++    }
++
++    m_surfaceID = surfaceID;
++    if (m_surfaceID && m_webPage) {
++        m_legacyMainFrameProcess = m_webPage->legacyMainFrameProcess();
++        protect(*m_legacyMainFrameProcess)->addMessageReceiver(Messages::AcceleratedBackingStore::messageReceiverName(), m_surfaceID, *this);
++    }
++}
++
++void AcceleratedBackingStore::didChangeBufferConfiguration(uint32_t bufferCount)
++{
++    m_targetBufferCount = bufferCount;
++}
++
++void AcceleratedBackingStore::notifyBufferConfigurationIfNeeded()
++{
++    if (!m_targetBufferCount || *m_targetBufferCount != m_buffers.size())
++        return;
++    m_targetBufferCount.reset();
++
++    if (!m_view.client().buffersChanged)
++        return;
++    Vector<WKGNUstepBuffer*, 4> buffers;
++    for (auto& buffer : m_buffers.values())
++        buffers.append(&buffer->info);
++    m_view.client().buffersChanged(m_view.toAPI(), buffers.mutableSpan().data(), buffers.size(), m_view.client().base.clientInfo);
++}
++
++void AcceleratedBackingStore::addBuffer(RendererBufferIdentifier id, std::unique_ptr<Buffer>&& buffer)
++{
++    buffer->info.identifier = id.toUInt64();
++    m_buffers.set(id, WTF::move(buffer));
++    notifyBufferConfigurationIfNeeded();
++}
++
++void AcceleratedBackingStore::didCreateDMABufBuffer(RendererBufferIdentifier id, WebCore::DMABufBufferAttributes&& attributes, RendererBufferFormat::Usage usage)
++{
++    if (attributes.fds.size() > kWKGNUstepBufferMaxPlanes)
++        return;
++
++    auto buffer = makeUnique<Buffer>();
++    auto& info = buffer->info;
++    info.type = kWKGNUstepBufferDMABuf;
++    info.width = attributes.size.width();
++    info.height = attributes.size.height();
++    info.fourcc = attributes.fourcc.value;
++    info.modifier = attributes.modifier;
++    info.usage = static_cast<uint32_t>(usage);
++    info.planeCount = attributes.fds.size();
++    for (size_t i = 0; i < attributes.fds.size(); ++i) {
++        info.fds[i] = attributes.fds[i].value();
++        info.offsets[i] = attributes.offsets[i];
++        info.strides[i] = attributes.strides[i];
++    }
++    buffer->fds = WTF::move(attributes.fds);
++    addBuffer(id, WTF::move(buffer));
++}
++
++void AcceleratedBackingStore::didCreateSHMBuffer(RendererBufferIdentifier id, WebCore::ShareableBitmap::Handle&& handle)
++{
++    RefPtr bitmap = WebCore::ShareableBitmap::create(WTF::move(handle), WebCore::SharedMemory::Protection::ReadOnly);
++    if (!bitmap)
++        return;
++
++    auto buffer = makeUnique<Buffer>();
++    auto& info = buffer->info;
++    info.type = kWKGNUstepBufferSharedMemory;
++    info.width = bitmap->size().width();
++    info.height = bitmap->size().height();
++#if USE(LIBDRM)
++    info.fourcc = DRM_FORMAT_ARGB8888;
++#endif
++    info.data = bitmap->span().data();
++    info.size = bitmap->span().size();
++    info.stride = bitmap->bytesPerRow();
++    buffer->bitmap = WTF::move(bitmap);
++    addBuffer(id, WTF::move(buffer));
++}
++
++void AcceleratedBackingStore::didDestroyBuffer(RendererBufferIdentifier id)
++{
++    if (auto buffer = m_buffers.take(id)) {
++        if (m_view.client().bufferDestroyed)
++            m_view.client().bufferDestroyed(m_view.toAPI(), &buffer->info, m_view.client().base.clientInfo);
++    }
++    if (m_committedBuffer == id)
++        m_committedBuffer = std::nullopt;
++    notifyBufferConfigurationIfNeeded();
++}
++
++void AcceleratedBackingStore::frame(RendererBufferIdentifier id, Rects&& damageRects, WTF::UnixFileDescriptor&& renderingFence)
++{
++    ASSERT(!m_pendingBuffer);
++    if (!m_buffers.contains(id)) {
++        frameDone();
++        return;
++    }
++
++    m_pendingBuffer = id;
++    m_pendingDamageRects = WTF::move(damageRects);
++    // Explicit sync: the embedder (libs-back / WindowServer) waits on the fence.
++    // Implicit: wait here, off the main thread, then hand the buffer over.
++    if (m_embedderWaitsOnFences)
++        renderPendingBuffer(WTF::move(renderingFence));
++    else
++        m_fenceMonitor.addFileDescriptor(WTF::move(renderingFence));
++}
++
++void AcceleratedBackingStore::renderPendingBuffer(UnixFileDescriptor&& renderingFence)
++{
++    auto id = *std::exchange(m_pendingBuffer, std::nullopt);
++    auto* buffer = m_buffers.get(id);
++    auto damage = std::exchange(m_pendingDamageRects, { });
++    if (!buffer || !m_view.client().renderBuffer) {
++        discardBuffer(id);
++        return;
++    }
++
++    const auto* rects = !damage.isEmpty() ? reinterpret_cast<const WKGNUstepRect*>(damage.span().data()) : nullptr;
++    if (m_view.client().renderBuffer(m_view.toAPI(), &buffer->info, rects, damage.size(), renderingFence.release(), m_view.client().base.clientInfo))
++        m_committedBuffer = id;
++    else
++        discardBuffer(id);
++}
++
++void AcceleratedBackingStore::bufferRendered(uint64_t)
++{
++    frameDone();
++}
++
++void AcceleratedBackingStore::releaseBuffer(uint64_t bufferID, UnixFileDescriptor&& releaseFence)
++{
++    auto id = RendererBufferIdentifier(bufferID);
++    if (!m_buffers.contains(id))
++        return;
++    if (RefPtr process = m_legacyMainFrameProcess.get())
++        process->send(Messages::AcceleratedSurface::ReleaseBuffer(id, WTF::move(releaseFence)), m_surfaceID);
++}
++
++void AcceleratedBackingStore::discardBuffer(RendererBufferIdentifier id)
++{
++    RefPtr process = m_legacyMainFrameProcess.get();
++    if (!process)
++        return;
++    if (m_buffers.contains(id))
++        process->send(Messages::AcceleratedSurface::DiscardBuffer(id), m_surfaceID);
++    else
++        frameDone();
++}
++
++void AcceleratedBackingStore::frameDone()
++{
++    if (RefPtr process = m_legacyMainFrameProcess.get())
++        process->send(Messages::AcceleratedSurface::FrameDone(), m_surfaceID);
++}
++
++std::expected<Ref<ViewSnapshot>, String> AcceleratedBackingStore::takeSnapshot(std::optional<WebCore::IntRect>&& clipRect)
++{
++    auto id = m_committedBuffer ? m_committedBuffer : m_pendingBuffer;
++    auto* buffer = id ? m_buffers.get(*id) : nullptr;
++    if (!buffer)
++        return makeUnexpected("No buffer to create snapshot from"_s);
++    // Shared memory only in the experiment; dmabuf readback needs an EGL import
++    // (what wpe_buffer_import_to_pixels did inside WPEPlatform): ~80 more lines.
++    if (!buffer->bitmap)
++        return makeUnexpected("dmabuf snapshots need an EGL readback"_s);
++    auto info = SkImageInfo::Make(buffer->info.width, buffer->info.height, kBGRA_8888_SkColorType, kPremul_SkAlphaType, SkColorSpace::MakeSRGB());
++    SkPixmap pixmap(info, buffer->info.data, buffer->info.stride);
++    if (clipRect) {
++        SkPixmap clipped;
++        if (!pixmap.extractSubset(&clipped, SkIRect::MakeXYWH(clipRect->x(), clipRect->y(), clipRect->width(), clipRect->height())))
++            return makeUnexpected("Failed to extract clipped snapshot"_s);
++        pixmap = clipped;
++    }
++    auto image = SkImages::RasterFromPixmapCopy(pixmap);
++    if (!image)
++        return makeUnexpected("Failed to create snapshot image"_s);
++    return { ViewSnapshot::create(WTF::move(image)) };
++}
++
++RendererBufferDescription AcceleratedBackingStore::bufferDescription() const
++{
++    RendererBufferDescription description;
++    auto id = m_committedBuffer ? m_committedBuffer : m_pendingBuffer;
++    auto* buffer = id ? m_buffers.get(*id) : nullptr;
++    if (!buffer)
++        return description;
++    description.type = buffer->info.type == kWKGNUstepBufferDMABuf ? RendererBufferDescription::Type::DMABuf : RendererBufferDescription::Type::SharedMemory;
++    description.fourcc = buffer->info.fourcc;
++    description.modifier = buffer->info.modifier;
++    description.usage = static_cast<RendererBufferFormat::Usage>(buffer->info.usage);
++    return description;
++}
++
++} // namespace WebKit
+diff --git a/Source/WebKit/UIProcess/gnustep/AcceleratedBackingStore.h b/Source/WebKit/UIProcess/gnustep/AcceleratedBackingStore.h
+new file mode 100644
+index 0000000000..7d3b452760
+--- /dev/null
++++ b/Source/WebKit/UIProcess/gnustep/AcceleratedBackingStore.h
+@@ -0,0 +1,92 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * SPDX-License-Identifier: BSD-2-Clause
++ *
++ * Experiment (wave E5): UIProcess/wpe/AcceleratedBackingStore without WPEView
++ * and WPEBuffer. Same IPC receiver (AcceleratedBackingStore.messages.in);
++ * buffers are WKGNUstepBuffer structs handed to the embedder.
++ */
++
++#pragma once
++
++#include "FenceMonitorGNUstep.h"
++#include "MessageReceiver.h"
++#include "RendererBufferDescription.h"
++#include "RendererBufferIdentifier.h"
++#include "WKGNUstepView.h"
++#include <WebCore/DMABufBufferAttributes.h>
++#include <WebCore/IntRect.h>
++#include <WebCore/ShareableBitmap.h>
++#include <wtf/HashMap.h>
++#include <wtf/RefCounted.h>
++#include <wtf/TZoneMalloc.h>
++#include <wtf/unix/UnixFileDescriptor.h>
++
++namespace WKGNUstep {
++class View;
++}
++
++namespace WebKit {
++
++class ViewSnapshot;
++class WebPageProxy;
++class WebProcessProxy;
++
++class AcceleratedBackingStore final : public IPC::MessageReceiver, public RefCounted<AcceleratedBackingStore> {
++    WTF_MAKE_TZONE_ALLOCATED(AcceleratedBackingStore);
++    WTF_MAKE_NONCOPYABLE(AcceleratedBackingStore);
++public:
++    using Rects = Vector<WebCore::IntRect, 1>;
++
++    static Ref<AcceleratedBackingStore> create(WebPageProxy&, WKGNUstep::View&);
++    ~AcceleratedBackingStore();
++
++    void ref() const final { RefCounted::ref(); }
++    void deref() const final { RefCounted::deref(); }
++
++    void updateSurfaceID(uint64_t);
++    void bufferRendered(uint64_t bufferID);
++    void releaseBuffer(uint64_t bufferID, UnixFileDescriptor&& releaseFence);
++    std::expected<Ref<ViewSnapshot>, String> takeSnapshot(std::optional<WebCore::IntRect>&&);
++    RendererBufferDescription bufferDescription() const;
++
++private:
++    AcceleratedBackingStore(WebPageProxy&, WKGNUstep::View&);
++
++    struct Buffer {
++        WTF_MAKE_TZONE_ALLOCATED(Buffer);
++    public:
++        WKGNUstepBuffer info { };
++        Vector<UnixFileDescriptor> fds;           // dmabuf planes, owned here
++        RefPtr<WebCore::ShareableBitmap> bitmap;  // shared memory, mapped here
++    };
++
++    // IPC::MessageReceiver.
++    void didReceiveMessage(IPC::Connection&, IPC::Decoder&) override;
++
++    void didCreateDMABufBuffer(RendererBufferIdentifier, WebCore::DMABufBufferAttributes&&, RendererBufferFormat::Usage);
++    void didCreateSHMBuffer(RendererBufferIdentifier, WebCore::ShareableBitmapHandle&&);
++    void didChangeBufferConfiguration(uint32_t bufferCount);
++    void didDestroyBuffer(RendererBufferIdentifier);
++    void frame(RendererBufferIdentifier, Rects&&, WTF::UnixFileDescriptor&&);
++    void frameDone();
++    void renderPendingBuffer(UnixFileDescriptor&& renderingFence);
++    void discardBuffer(RendererBufferIdentifier);
++    void addBuffer(RendererBufferIdentifier, std::unique_ptr<Buffer>&&);
++    void notifyBufferConfigurationIfNeeded();
++
++    WeakPtr<WebPageProxy> m_webPage;
++    WKGNUstep::View& m_view;
++    FenceMonitorGNUstep m_fenceMonitor;
++    uint64_t m_surfaceID { 0 };
++    WeakPtr<WebProcessProxy> m_legacyMainFrameProcess;
++    std::optional<RendererBufferIdentifier> m_pendingBuffer;
++    std::optional<RendererBufferIdentifier> m_committedBuffer;
++    Rects m_pendingDamageRects;
++    HashMap<RendererBufferIdentifier, std::unique_ptr<Buffer>> m_buffers;
++    std::optional<unsigned> m_targetBufferCount;
++    bool m_embedderWaitsOnFences { false };
++};
++
++} // namespace WebKit
+diff --git a/Source/WebKit/UIProcess/gnustep/FenceMonitorGNUstep.cpp b/Source/WebKit/UIProcess/gnustep/FenceMonitorGNUstep.cpp
+new file mode 100644
+index 0000000000..044a01312c
+--- /dev/null
++++ b/Source/WebKit/UIProcess/gnustep/FenceMonitorGNUstep.cpp
+@@ -0,0 +1,58 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * SPDX-License-Identifier: BSD-2-Clause
++ */
++
++#include "config.h"
++#include "FenceMonitorGNUstep.h"
++
++#include <poll.h>
++#include <wtf/RunLoop.h>
++
++namespace WebKit {
++
++FenceMonitorGNUstep::FenceMonitorGNUstep(Function<void()>&& callback)
++    : m_callback(WTF::move(callback))
++{
++}
++
++FenceMonitorGNUstep::~FenceMonitorGNUstep()
++{
++    *m_alive = false;
++}
++
++static bool isSignalled(int fd, int timeoutMs)
++{
++    struct pollfd pfd { fd, POLLIN, 0 };
++    int r;
++    do {
++        r = poll(&pfd, 1, timeoutMs);
++    } while (r < 0 && errno == EINTR);
++    return r != 0 && (pfd.revents & (POLLIN | POLLNVAL | POLLERR));
++}
++
++void FenceMonitorGNUstep::addFileDescriptor(UnixFileDescriptor&& fd)
++{
++    RELEASE_ASSERT(!m_waiting);
++    if (!fd || isSignalled(fd.value(), 0)) {
++        m_callback();
++        return;
++    }
++
++    if (!m_queue)
++        m_queue = WorkQueue::create("FenceMonitor"_s);
++    m_waiting = true;
++    auto generation = ++m_generation;
++    m_queue->dispatch([this, fd = WTF::move(fd), generation, alive = m_alive] {
++        isSignalled(fd.value(), -1);
++        RunLoop::mainSingleton().dispatch([this, generation, alive] {
++            if (!*alive || generation != m_generation)
++                return;
++            m_waiting = false;
++            m_callback();
++        });
++    });
++}
++
++} // namespace WebKit
+diff --git a/Source/WebKit/UIProcess/gnustep/FenceMonitorGNUstep.h b/Source/WebKit/UIProcess/gnustep/FenceMonitorGNUstep.h
+new file mode 100644
+index 0000000000..c2cda5fa0d
+--- /dev/null
++++ b/Source/WebKit/UIProcess/gnustep/FenceMonitorGNUstep.h
+@@ -0,0 +1,37 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * SPDX-License-Identifier: BSD-2-Clause
++ *
++ * Experiment (wave E5): UIProcess/glib/FenceMonitor without a GSource. Waits
++ * for a sync_file fence on a WorkQueue thread with poll(2) and calls back on
++ * the main RunLoop. With G1's RunLoop fd watching this becomes a watch on the
++ * main loop (no thread); the interface stays.
++ */
++
++#pragma once
++
++#include <wtf/Function.h>
++#include <wtf/WorkQueue.h>
++#include <wtf/unix/UnixFileDescriptor.h>
++
++namespace WebKit {
++
++class FenceMonitorGNUstep {
++    WTF_MAKE_NONCOPYABLE(FenceMonitorGNUstep);
++public:
++    explicit FenceMonitorGNUstep(Function<void()>&&);
++    ~FenceMonitorGNUstep();
++
++    void addFileDescriptor(WTF::UnixFileDescriptor&&);
++    bool hasFileDescriptor() const { return m_waiting; }
++
++private:
++    Function<void()> m_callback;
++    RefPtr<WorkQueue> m_queue;
++    uint64_t m_generation { 0 };
++    bool m_waiting { false };
++    std::shared_ptr<bool> m_alive { std::make_shared<bool>(true) };
++};
++
++} // namespace WebKit
+diff --git a/Source/WebKit/UIProcess/gnustep/PageClientImplGNUstep.cpp b/Source/WebKit/UIProcess/gnustep/PageClientImplGNUstep.cpp
+new file mode 100644
+index 0000000000..43f503bf26
+--- /dev/null
++++ b/Source/WebKit/UIProcess/gnustep/PageClientImplGNUstep.cpp
+@@ -0,0 +1,457 @@
++/* Experiment (wave E5): copy of UIProcess/API/wpe/PageClientImpl.cpp (Igalia, BSD-2-Clause) on WKGNUstep::View. */
++/*
++ * Copyright (C) 2014 Igalia S.L.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. AND ITS CONTRIBUTORS ``AS IS''
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL APPLE INC. OR ITS CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "PageClientImplGNUstep.h"
++
++#include "DrawingAreaProxyCoordinatedGraphics.h"
++#include "NativeWebMouseEvent.h"
++#include "NativeWebTouchEvent.h"
++#include "NativeWebWheelEvent.h"
++#include "ViewGNUstep.h"
++#include "ViewSnapshotStore.h"
++#include "WebColorPicker.h"
++#include "WebContextMenuProxy.h"
++#include "WebContextMenuProxyWPE.h"
++#include "WebDataListSuggestionsDropdown.h"
++#include "WebDateTimePicker.h"
++#include <WebCore/ActivityState.h>
++#include <WebCore/Cursor.h>
++#include <WebCore/DOMPasteAccess.h>
++#include <WebCore/NotImplemented.h>
++#include <WebCore/PasteboardCustomData.h>
++#include <WebCore/SharedBuffer.h>
++#include <WebCore/SystemSettings.h>
++#include <wtf/TZoneMallocInlines.h>
++
++namespace WebKit {
++
++WTF_MAKE_TZONE_ALLOCATED_IMPL(PageClientImplGNUstep);
++
++PageClientImplGNUstep::PageClientImplGNUstep(WKGNUstep::View& view)
++    : m_view(view)
++{
++}
++
++PageClientImplGNUstep::~PageClientImplGNUstep() = default;
++
++#if ENABLE(DRAG_SUPPORT)
++void PageClientImplGNUstep::startDrag(WebCore::SelectionData&& selection, OptionSet<WebCore::DragOperation> dragOperationMask, RefPtr<WebCore::ShareableBitmap>&&, WebCore::IntPoint&&)
++{
++    m_view.setDragData(WTF::move(selection), dragOperationMask);
++}
++#endif
++
++Ref<DrawingAreaProxy> PageClientImplGNUstep::createDrawingAreaProxy(WebProcessProxy& webProcessProxy)
++{
++    return DrawingAreaProxyCoordinatedGraphics::create(m_view.page(), webProcessProxy);
++}
++
++void PageClientImplGNUstep::setViewNeedsDisplay(const WebCore::Region&)
++{
++}
++
++void PageClientImplGNUstep::requestScroll(const WebCore::FloatPoint&, const WebCore::IntPoint&, WebCore::ScrollIsAnimated, WebCore::InterruptScrollAnimation)
++{
++}
++
++WebCore::FloatPoint PageClientImplGNUstep::viewScrollPosition()
++{
++    return { };
++}
++
++WebCore::IntSize PageClientImplGNUstep::viewSize()
++{
++    return m_view.size();
++}
++
++bool PageClientImplGNUstep::isViewWindowActive()
++{
++    return m_view.viewState().contains(WebCore::ActivityState::WindowIsActive);
++}
++
++bool PageClientImplGNUstep::isViewFocused()
++{
++    return m_view.viewState().contains(WebCore::ActivityState::IsFocused);
++}
++
++bool PageClientImplGNUstep::isActiveViewVisible()
++{
++    return m_view.viewState().contains(WebCore::ActivityState::IsVisible);
++}
++
++bool PageClientImplGNUstep::isViewInWindow()
++{
++    return m_view.viewState().contains(WebCore::ActivityState::IsInWindow);
++}
++
++void PageClientImplGNUstep::processDidExit()
++{
++}
++
++void PageClientImplGNUstep::didRelaunchProcess()
++{
++}
++
++void PageClientImplGNUstep::pageClosed()
++{
++}
++
++void PageClientImplGNUstep::preferencesDidChange()
++{
++}
++
++void PageClientImplGNUstep::toolTipChanged(const String&, const String&)
++{
++}
++
++void PageClientImplGNUstep::didCommitLoadForMainFrame(const String&, bool)
++{
++}
++
++void PageClientImplGNUstep::didChangeContentSize(const WebCore::IntSize&)
++{
++}
++
++void PageClientImplGNUstep::setCursor(const WebCore::Cursor& cursor)
++{
++    m_view.setCursor(cursor);
++}
++
++void PageClientImplGNUstep::setCursorHiddenUntilMouseMoves(bool hiddenUntilMouseMoves)
++{
++    if (hiddenUntilMouseMoves)
++        setCursor(WebCore::noneCursor());
++}
++
++void PageClientImplGNUstep::registerEditCommand(Ref<WebEditCommandProxy>&& command, UndoOrRedo undoOrRedo)
++{
++    m_undoController.registerEditCommand(WTF::move(command), undoOrRedo);
++}
++
++void PageClientImplGNUstep::clearAllEditCommands()
++{
++    m_undoController.clearAllEditCommands();
++}
++
++bool PageClientImplGNUstep::canUndoRedo(UndoOrRedo undoOrRedo)
++{
++    return m_undoController.canUndoRedo(undoOrRedo);
++}
++
++void PageClientImplGNUstep::executeUndoRedo(UndoOrRedo undoOrRedo)
++{
++    m_undoController.executeUndoRedo(undoOrRedo);
++}
++
++WebCore::FloatRect PageClientImplGNUstep::convertToDeviceSpace(const WebCore::FloatRect& rect)
++{
++    return rect;
++}
++
++WebCore::FloatRect PageClientImplGNUstep::convertToUserSpace(const WebCore::FloatRect& rect)
++{
++    return rect;
++}
++
++WebCore::IntPoint PageClientImplGNUstep::screenToRootView(const WebCore::IntPoint& point)
++{
++    return point;
++}
++
++WebCore::IntPoint PageClientImplGNUstep::rootViewToScreen(const WebCore::IntPoint& point)
++{
++    return point;
++}
++
++WebCore::IntRect PageClientImplGNUstep::rootViewToScreen(const WebCore::IntRect& rect)
++{
++    return rect;
++}
++
++WebCore::IntPoint PageClientImplGNUstep::accessibilityScreenToRootView(const WebCore::IntPoint& point)
++{
++    return screenToRootView(point);
++}
++
++WebCore::IntRect PageClientImplGNUstep::rootViewToAccessibilityScreen(const WebCore::IntRect& rect)
++{
++    return rootViewToScreen(rect);
++}
++
++void PageClientImplGNUstep::doneWithKeyEvent(const NativeWebKeyboardEvent&, bool)
++{
++}
++
++#if ENABLE(COORDINATED_TOUCH_EVENTS)
++bool PageClientImplGNUstep::isTouchPanInProgress() const
++{
++    return false;
++}
++#endif
++
++#if ENABLE(TOUCH_EVENTS)
++void PageClientImplGNUstep::doneWithTouchEvent(const WebTouchEvent&, bool)
++{
++    // Touch gestures came from WPEGestureController; GNUstep has no touch input yet.
++}
++#endif
++
++void PageClientImplGNUstep::wheelEventWasNotHandledByWebCore(const NativeWebWheelEvent&)
++{
++}
++
++RefPtr<WebPopupMenuProxy> PageClientImplGNUstep::createPopupMenuProxy(WebPageProxy& page)
++{
++    // FIXME: a WebPopupMenuProxy that asks the embedder (NSPopUpButton) through a callback.
++    UNUSED_PARAM(page);
++    return nullptr;
++}
++
++#if ENABLE(CONTEXT_MENUS)
++Ref<WebContextMenuProxy> PageClientImplGNUstep::createContextMenuProxy(WebPageProxy& page, FrameInfoData&& frameInfo, ContextMenuContextData&& context, const UserData& userData)
++{
++    // UIProcess/wpe/WebContextMenuProxyWPE has no GLib; the menu reaches the embedder through API::ContextMenuClient.
++    return WebContextMenuProxyWPE::create(page, WTF::move(frameInfo), WTF::move(context), userData);
++}
++#endif
++
++RefPtr<WebColorPicker> PageClientImplGNUstep::createColorPicker(WebPageProxy& page, const WebCore::Color&, ColorControlSupportsAlpha supportsAlpha, Vector<WebCore::Color>&&, std::optional<WebCore::FrameIdentifier> frameID)
++{
++    UNUSED_PARAM(page); UNUSED_PARAM(supportsAlpha); UNUSED_PARAM(frameID);
++    return nullptr;
++}
++
++RefPtr<WebDataListSuggestionsDropdown> PageClientImplGNUstep::createDataListSuggestionsDropdown(WebPageProxy&)
++{
++    return nullptr;
++}
++
++RefPtr<WebDateTimePicker> PageClientImplGNUstep::createDateTimePicker(WebPageProxy& page)
++{
++    return nullptr;
++}
++
++void PageClientImplGNUstep::enterAcceleratedCompositingMode(const LayerTreeContext& context)
++{
++    m_view.updateAcceleratedSurface(context.contextID);
++}
++
++void PageClientImplGNUstep::exitAcceleratedCompositingMode()
++{
++    m_view.updateAcceleratedSurface(0);
++}
++
++void PageClientImplGNUstep::updateAcceleratedCompositingMode(const LayerTreeContext& context)
++{
++    m_view.updateAcceleratedSurface(context.contextID);
++}
++
++void PageClientImplGNUstep::didFinishLoadingDataForCustomContentProvider(const String&, std::span<const uint8_t>)
++{
++}
++
++void PageClientImplGNUstep::navigationGestureDidBegin()
++{
++}
++
++void PageClientImplGNUstep::navigationGestureWillEnd(bool, WebBackForwardListItem&)
++{
++}
++
++void PageClientImplGNUstep::navigationGestureDidEnd(bool, WebBackForwardListItem&)
++{
++}
++
++void PageClientImplGNUstep::navigationGestureDidEnd()
++{
++}
++
++void PageClientImplGNUstep::willRecordNavigationSnapshot(WebBackForwardListItem&)
++{
++}
++
++void PageClientImplGNUstep::didRemoveNavigationGestureSnapshot()
++{
++}
++
++void PageClientImplGNUstep::didStartProvisionalLoadForMainFrame()
++{
++    m_view.willStartLoad();
++}
++
++void PageClientImplGNUstep::didFirstVisuallyNonEmptyLayoutForMainFrame()
++{
++}
++
++void PageClientImplGNUstep::didFinishNavigation(API::Navigation*)
++{
++}
++
++void PageClientImplGNUstep::didFailNavigation(API::Navigation*)
++{
++}
++
++void PageClientImplGNUstep::didSameDocumentNavigationForMainFrame(SameDocumentNavigationType)
++{
++}
++
++void PageClientImplGNUstep::didChangeBackgroundColor()
++{
++}
++
++void PageClientImplGNUstep::themeColorDidChange()
++{
++    m_view.themeColorDidChange();
++}
++
++void PageClientImplGNUstep::refView()
++{
++}
++
++void PageClientImplGNUstep::derefView()
++{
++}
++
++void PageClientImplGNUstep::didRestoreScrollPosition()
++{
++}
++
++void PageClientImplGNUstep::pageScaleFactorDidChange()
++{
++    m_view.pageScaleFactorDidChange();
++}
++
++WebCore::UserInterfaceLayoutDirection PageClientImplGNUstep::userInterfaceLayoutDirection()
++{
++    return WebCore::UserInterfaceLayoutDirection::LTR;
++}
++
++#if ENABLE(FULLSCREEN_API)
++WebFullScreenManagerProxyClient& PageClientImplGNUstep::fullScreenManagerProxyClient()
++{
++    if (m_fullscreenClientForTesting)
++        return *m_fullscreenClientForTesting;
++
++    return *this;
++}
++
++void PageClientImplGNUstep::setFullScreenClientForTesting(std::unique_ptr<WebFullScreenManagerProxyClient>&& client)
++{
++    m_fullscreenClientForTesting = WTF::move(client);
++}
++
++void PageClientImplGNUstep::closeFullScreenManager()
++{
++    m_view.exitFullScreen();
++}
++
++bool PageClientImplGNUstep::isFullScreen()
++{
++    return m_view.isFullScreen();
++}
++
++void PageClientImplGNUstep::enterFullScreen(WebCore::FloatSize, CompletionHandler<void(bool)>&& completionHandler)
++{
++    if (isFullScreen())
++        return completionHandler(false);
++
++    m_view.willEnterFullScreen(WTF::move(completionHandler));
++    m_view.enterFullScreen();
++}
++
++void PageClientImplGNUstep::exitFullScreen(CompletionHandler<void()>&& completionHandler)
++{
++    if (!isFullScreen())
++        return completionHandler();
++
++    m_view.willExitFullScreen(WTF::move(completionHandler));
++    m_view.exitFullScreen();
++}
++
++void PageClientImplGNUstep::beganEnterFullScreen(const WebCore::IntRect& /* initialFrame */, const WebCore::IntRect& /* finalFrame */, CompletionHandler<void(bool)>&& completionHandler)
++{
++    notImplemented();
++    completionHandler(true);
++}
++
++void PageClientImplGNUstep::beganExitFullScreen(const WebCore::IntRect& /* initialFrame */, const WebCore::IntRect& /* finalFrame */, CompletionHandler<void()>&& completionHandler)
++{
++    completionHandler();
++}
++
++#endif // ENABLE(FULLSCREEN_API)
++
++void PageClientImplGNUstep::requestDOMPasteAccess(WebCore::DOMPasteAccessCategory, WebCore::DOMPasteRequiresInteraction, WebCore::FrameIdentifier, const WebCore::IntRect&, const String&, CompletionHandler<void(WebCore::DOMPasteAccessResponse)>&& completionHandler)
++{
++    // FIXME: ask the embedder (WPE read its clipboard + a GObject permission request here).
++    completionHandler(WebCore::DOMPasteAccessResponse::DeniedForGesture);
++}
++
++bool PageClientImplGNUstep::effectiveAppearanceIsDark() const
++{
++    return WebCore::SystemSettings::singleton().darkMode().value_or(false);
++}
++
++void PageClientImplGNUstep::didChangeWebPageID() const
++{
++    m_view.didChangePageID();
++}
++
++void PageClientImplGNUstep::sendMessageToWebView(UserMessage&& message, CompletionHandler<void(UserMessage&&)>&& completionHandler)
++{
++    m_view.didReceiveUserMessage(WTF::move(message), WTF::move(completionHandler));
++}
++
++void PageClientImplGNUstep::setInputMethodState(std::optional<InputMethodState>&& state)
++{
++    m_view.setInputMethodState(WTF::move(state));
++}
++
++void PageClientImplGNUstep::selectionDidChange()
++{
++    m_view.selectionDidChange();
++}
++
++WebKitWebResourceLoadManager* PageClientImplGNUstep::webResourceLoadManager()
++{
++    return m_view.webResourceLoadManager();
++}
++
++void PageClientImplGNUstep::callAfterNextPresentationUpdate(CompletionHandler<void()>&& callback)
++{
++    m_view.callAfterNextPresentationUpdate(WTF::move(callback));
++}
++
++RefPtr<ViewSnapshot> PageClientImplGNUstep::takeViewSnapshot(std::optional<WebCore::IntRect>&& clipRect)
++{
++    auto snapshot = m_view.takeViewSnapshot(WTF::move(clipRect));
++    if (snapshot)
++        return WTF::move(snapshot.value());
++    return nullptr;
++}
++
++} // namespace WebKit
+diff --git a/Source/WebKit/UIProcess/gnustep/PageClientImplGNUstep.h b/Source/WebKit/UIProcess/gnustep/PageClientImplGNUstep.h
+new file mode 100644
+index 0000000000..f57ea4a238
+--- /dev/null
++++ b/Source/WebKit/UIProcess/gnustep/PageClientImplGNUstep.h
+@@ -0,0 +1,195 @@
++/* Experiment (wave E5): copy of UIProcess/API/wpe/PageClientImpl.h (Igalia, BSD-2-Clause) on WKGNUstep::View. */
++/*
++ * Copyright (C) 2014 Igalia S.L.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. AND ITS CONTRIBUTORS ``AS IS''
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL APPLE INC. OR ITS CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include "DefaultUndoController.h"
++#include "PageClient.h"
++#include "WebFullScreenManagerProxy.h"
++#include <wtf/TZoneMalloc.h>
++
++namespace WKGNUstep {
++class View;
++}
++
++namespace WebCore {
++enum class DOMPasteAccessCategory : uint8_t;
++enum class DOMPasteAccessResponse : uint8_t;
++}
++
++namespace WebKit {
++
++class WebColorPicker;
++
++struct InputMethodState;
++struct UserMessage;
++
++enum class ColorControlSupportsAlpha : bool;
++enum class UndoOrRedo : bool;
++
++class PageClientImplGNUstep final : public PageClient
++#if ENABLE(FULLSCREEN_API)
++    , public WebFullScreenManagerProxyClient
++#endif
++{
++    WTF_MAKE_TZONE_ALLOCATED(PageClientImplGNUstep);
++#if ENABLE(FULLSCREEN_API)
++    WTF_OVERRIDE_DELETE_FOR_CHECKED_PTR(PageClientImplGNUstep);
++#endif
++public:
++    PageClientImplGNUstep(WKGNUstep::View&);
++    virtual ~PageClientImplGNUstep();
++
++#if ENABLE(DRAG_SUPPORT)
++    void startDrag(WebCore::SelectionData&&, OptionSet<WebCore::DragOperation>, RefPtr<WebCore::ShareableBitmap>&& dragImage, WebCore::IntPoint&& dragImageHotspot) override;
++#endif
++
++    void sendMessageToWebView(UserMessage&&, CompletionHandler<void(UserMessage&&)>&&);
++    void setInputMethodState(std::optional<InputMethodState>&&);
++    void callAfterNextPresentationUpdate(CompletionHandler<void()>&&);
++
++private:
++    // PageClient
++    Ref<DrawingAreaProxy> createDrawingAreaProxy(WebProcessProxy&) override;
++    void setViewNeedsDisplay(const WebCore::Region&) override;
++    void requestScroll(const WebCore::FloatPoint&, const WebCore::IntPoint&, WebCore::ScrollIsAnimated, WebCore::InterruptScrollAnimation) override;
++    WebCore::FloatPoint viewScrollPosition() override;
++    WebCore::IntSize viewSize() override;
++    bool isViewWindowActive() override;
++    bool isViewFocused() override;
++    bool isActiveViewVisible() override;
++    bool isViewInWindow() override;
++
++    void processDidExit() override;
++    void didRelaunchProcess() override;
++    void pageClosed() override;
++    void preferencesDidChange() override;
++    void toolTipChanged(const String&, const String&) override;
++
++    void didCommitLoadForMainFrame(const String&, bool) override;
++
++    void didChangeContentSize(const WebCore::IntSize&) override;
++
++    void setCursor(const WebCore::Cursor&) override;
++    void setCursorHiddenUntilMouseMoves(bool) override;
++
++    void registerEditCommand(Ref<WebEditCommandProxy>&&, UndoOrRedo) override;
++    void clearAllEditCommands() override;
++    bool canUndoRedo(UndoOrRedo) override;
++    void executeUndoRedo(UndoOrRedo) override;
++
++    WebCore::FloatRect convertToDeviceSpace(const WebCore::FloatRect&) override;
++    WebCore::FloatRect convertToUserSpace(const WebCore::FloatRect&) override;
++    WebCore::IntPoint screenToRootView(const WebCore::IntPoint&) override;
++    WebCore::IntPoint rootViewToScreen(const WebCore::IntPoint&) override;
++    WebCore::IntRect rootViewToScreen(const WebCore::IntRect&) override;
++    WebCore::IntPoint accessibilityScreenToRootView(const WebCore::IntPoint&) override;
++    WebCore::IntRect rootViewToAccessibilityScreen(const WebCore::IntRect&) override;
++
++    void doneWithKeyEvent(const NativeWebKeyboardEvent&, bool) override;
++#if ENABLE(TOUCH_EVENTS)
++    void doneWithTouchEvent(const WebTouchEvent&, bool) override;
++#endif
++#if ENABLE(COORDINATED_TOUCH_EVENTS)
++    bool isTouchPanInProgress() const override;
++#endif
++    void wheelEventWasNotHandledByWebCore(const NativeWebWheelEvent&) override;
++
++    RefPtr<WebPopupMenuProxy> createPopupMenuProxy(WebPageProxy&) override;
++#if ENABLE(CONTEXT_MENUS)
++    Ref<WebContextMenuProxy> createContextMenuProxy(WebPageProxy&, FrameInfoData&&, ContextMenuContextData&&, const UserData&) override;
++#endif
++
++    RefPtr<WebColorPicker> createColorPicker(WebPageProxy&, const WebCore::Color& intialColor, ColorControlSupportsAlpha, Vector<WebCore::Color>&&, std::optional<WebCore::FrameIdentifier>) override;
++
++    RefPtr<WebDataListSuggestionsDropdown> createDataListSuggestionsDropdown(WebPageProxy&) override;
++
++    RefPtr<WebDateTimePicker> createDateTimePicker(WebPageProxy&) override;
++
++    void enterAcceleratedCompositingMode(const LayerTreeContext&) override;
++    void exitAcceleratedCompositingMode() override;
++    void updateAcceleratedCompositingMode(const LayerTreeContext&) override;
++
++    void didFinishLoadingDataForCustomContentProvider(const String&, std::span<const uint8_t>) override;
++
++    void navigationGestureDidBegin() override;
++    void navigationGestureWillEnd(bool, WebBackForwardListItem&) override;
++    void navigationGestureDidEnd(bool, WebBackForwardListItem&) override;
++    void navigationGestureDidEnd() override;
++    void willRecordNavigationSnapshot(WebBackForwardListItem&) override;
++    void didRemoveNavigationGestureSnapshot() override;
++
++    void didStartProvisionalLoadForMainFrame() override;
++    void didFirstVisuallyNonEmptyLayoutForMainFrame() override;
++    void didFinishNavigation(API::Navigation*) override;
++    void didFailNavigation(API::Navigation*) override;
++    void didSameDocumentNavigationForMainFrame(SameDocumentNavigationType) override;
++
++    void didChangeBackgroundColor() override;
++    void themeColorDidChange() override;
++    void isPlayingAudioWillChange() final { }
++    void isPlayingAudioDidChange() final { }
++
++    void refView() override;
++    void derefView() override;
++
++    void didRestoreScrollPosition() override;
++    void pageScaleFactorDidChange() override;
++
++#if ENABLE(FULLSCREEN_API)
++    NODELETE WebFullScreenManagerProxyClient& fullScreenManagerProxyClient() final;
++    void setFullScreenClientForTesting(std::unique_ptr<WebFullScreenManagerProxyClient>&&) final;
++
++    void closeFullScreenManager() override;
++    bool isFullScreen() override;
++    void enterFullScreen(WebCore::FloatSize, CompletionHandler<void(bool)>&&) override;
++    void exitFullScreen(CompletionHandler<void()>&&) override;
++    void beganEnterFullScreen(const WebCore::IntRect& initialFrame, const WebCore::IntRect& finalFrame, CompletionHandler<void(bool)>&&) override;
++    void beganExitFullScreen(const WebCore::IntRect& initialFrame, const WebCore::IntRect& finalFrame, CompletionHandler<void()>&&) override;
++#endif
++
++    void requestDOMPasteAccess(WebCore::DOMPasteAccessCategory, WebCore::DOMPasteRequiresInteraction, WebCore::FrameIdentifier, const WebCore::IntRect&, const String&, CompletionHandler<void(WebCore::DOMPasteAccessResponse)>&&) final;
++
++    WebCore::UserInterfaceLayoutDirection userInterfaceLayoutDirection() override;
++
++    bool effectiveAppearanceIsDark() const override;
++
++    void didChangeWebPageID() const override;
++
++    void selectionDidChange() override;
++
++    WebKitWebResourceLoadManager* webResourceLoadManager() override;
++
++    RefPtr<ViewSnapshot> takeViewSnapshot(std::optional<WebCore::IntRect>&&) override;
++
++    WKGNUstep::View& m_view;
++    DefaultUndoController m_undoController;
++#if ENABLE(FULLSCREEN_API)
++    std::unique_ptr<WebFullScreenManagerProxyClient> m_fullscreenClientForTesting;
++#endif
++};
++
++} // namespace WebKit
+diff --git a/Source/WebKit/UIProcess/gnustep/ViewGNUstep.cpp b/Source/WebKit/UIProcess/gnustep/ViewGNUstep.cpp
+new file mode 100644
+index 0000000000..f055ba3d79
+--- /dev/null
++++ b/Source/WebKit/UIProcess/gnustep/ViewGNUstep.cpp
+@@ -0,0 +1,208 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * SPDX-License-Identifier: BSD-2-Clause
++ *
++ * Experiment (wave E5): WKGNUstep::View. Derived in shape from
++ * UIProcess/API/wpe/WPEWebView.cpp and WPEWebViewPlatform.cpp (Igalia,
++ * BSD-2-Clause): the WPEView signals become C setters, the GObject
++ * notify:: handlers become direct calls.
++ */
++
++#include "config.h"
++#include "ViewGNUstep.h"
++
++#include "APIPageConfiguration.h"
++#include "AcceleratedBackingStore.h"
++#include "DrawingAreaProxy.h"
++#include "EditorState.h"
++#include "NativeWebKeyboardEvent.h"
++#include "NativeWebMouseEvent.h"
++#include "NativeWebWheelEvent.h"
++#include "PageClientImplGNUstep.h"
++#include "WebEventFactoryGNUstep.h"
++#include "WebPageProxy.h"
++#include "WebProcessPool.h"
++#include <WebCore/Cursor.h>
++
++using namespace WebKit;
++
++namespace WKGNUstep {
++
++View::View(const API::PageConfiguration& configuration)
++    : m_pageClient(makeUniqueWithoutRefCountedCheck<PageClientImplGNUstep>(*this))
++{
++    auto& pool = configuration.processPool();
++    lazyInitialize(m_pageProxy, pool.createWebPage(*m_pageClient, configuration.copy()));
++    m_backingStore = AcceleratedBackingStore::create(*m_pageProxy, *this);
++    m_pageProxy->initializeWebPage(configuration.openedSite(), configuration.initialSandboxFlags(), configuration.initialReferrerPolicy());
++}
++
++View::~View()
++{
++    m_backingStore = nullptr;
++    m_pageProxy->close();
++}
++
++void View::setClient(const WKGNUstepViewClientBase* client)
++{
++    m_client = { };
++    if (client && !client->version)
++        m_client = *reinterpret_cast<const WKGNUstepViewClientV0*>(client);
++}
++
++void View::setSize(const WebCore::IntSize& size)
++{
++    m_size = size;
++    if (RefPtr drawingArea = m_pageProxy->drawingArea())
++        drawingArea->setSize(size);
++}
++
++void View::setDeviceScaleFactor(double scale)
++{
++    m_pageProxy->setIntrinsicDeviceScaleFactor(scale);
++}
++
++void View::setViewState(OptionSet<WebCore::ActivityState> flags, bool on)
++{
++    auto old = m_viewStateFlags;
++    if (on)
++        m_viewStateFlags.add(flags);
++    else
++        m_viewStateFlags.remove(flags);
++    if (old != m_viewStateFlags)
++        m_pageProxy->activityStateDidChange(flags);
++}
++
++void View::setDRMDevice(const char*, const char*)
++{
++    // Stored by the process pool (WebProcessPoolGNUstep) and sent as
++    // WebProcessCreationParameters::drmDevice, as drmMainDevice() does on WPE.
++}
++
++void View::setPreferredBufferFormats(uint32_t, std::span<const uint32_t>, std::span<const uint64_t>)
++{
++    // Kept here, read by WebPageProxyGNUstep::preferredBufferFormats() (USE(GBM) only),
++    // then m_pageProxy->preferredBufferFormatsDidChange().
++}
++
++void View::updateAcceleratedSurface(uint64_t surfaceID)
++{
++    if (m_backingStore)
++        m_backingStore->updateSurfaceID(surfaceID);
++}
++
++void View::bufferRendered(uint64_t bufferID)
++{
++    if (m_backingStore)
++        m_backingStore->bufferRendered(bufferID);
++}
++
++void View::releaseBuffer(uint64_t bufferID, int releaseFence)
++{
++    if (m_backingStore)
++        m_backingStore->releaseBuffer(bufferID, UnixFileDescriptor { releaseFence, UnixFileDescriptor::Adopt });
++}
++
++std::expected<Ref<ViewSnapshot>, String> View::takeViewSnapshot(std::optional<WebCore::IntRect>&& clipRect)
++{
++    if (!m_backingStore)
++        return makeUnexpected("No backing store"_s);
++    return m_backingStore->takeSnapshot(WTF::move(clipRect));
++}
++
++void View::callAfterNextPresentationUpdate(CompletionHandler<void()>&& callback)
++{
++    m_pageProxy->callAfterNextPresentationUpdate(WTF::move(callback));
++}
++
++void View::handleMouseEvent(const WKGNUstepMouseEvent& event)
++{
++    m_pageProxy->handleMouseEvent(createNativeWebMouseEvent(event));
++}
++
++void View::handleWheelEvent(const WKGNUstepWheelEvent& event)
++{
++    m_pageProxy->handleNativeWheelEvent(createNativeWebWheelEvent(event));
++}
++
++void View::handleKeyEvent(const WKGNUstepKeyEvent& event)
++{
++    m_pageProxy->handleKeyboardEvent(createNativeWebKeyboardEvent(event));
++}
++
++void View::setCursor(const WebCore::Cursor& cursor)
++{
++    if (!m_client.setCursor)
++        return;
++    // Cursor type -> CSS cursor name; bitmap cursors need one more callback.
++    m_client.setCursor(toAPI(), cursor.type() == WebCore::Cursor::Type::Hand ? "pointer" : "default", m_client.base.clientInfo);
++}
++
++void View::themeColorDidChange()
++{
++    if (m_client.themeColorChanged)
++        m_client.themeColorChanged(toAPI(), m_client.base.clientInfo);
++}
++
++void View::selectionDidChange()
++{
++    const auto& editorState = m_pageProxy->editorState();
++    if (editorState.hasVisualData() && m_client.setCaretRect) {
++        auto rect = editorState.visualData->caretRectAtStart;
++        m_client.setCaretRect(toAPI(), { rect.x(), rect.y(), rect.width(), rect.height() }, m_client.base.clientInfo);
++    }
++}
++
++void View::setInputMethodState(std::optional<InputMethodState>&& state)
++{
++    if (m_client.setInputMethodState)
++        m_client.setInputMethodState(toAPI(), !!state, 0, 0, m_client.base.clientInfo);
++}
++
++void View::didReceiveUserMessage(UserMessage&&, CompletionHandler<void(UserMessage&&)>&&)
++{
++    // UserMessage is GVariant-based (Shared/glib/UserMessage.h). A gnustep build
++    // retags the UserMessage IPC (WebPageProxy.messages.in:647-648, PageClient,
++    // WebPageProxy.h:3656) to USE(GLIB) and uses WKUserContent script messages instead.
++    // FIXME: never reached once that retag lands.
++}
++
++#if ENABLE(FULLSCREEN_API)
++bool View::isFullScreen() const
++{
++    return m_fullscreenState == WebFullScreenManagerProxy::FullscreenState::EnteringFullscreen || m_fullscreenState == WebFullScreenManagerProxy::FullscreenState::InFullscreen;
++}
++
++void View::willEnterFullScreen(CompletionHandler<void(bool)>&& completionHandler)
++{
++    completionHandler(true);
++    m_fullscreenState = WebFullScreenManagerProxy::FullscreenState::EnteringFullscreen;
++}
++
++void View::willExitFullScreen(CompletionHandler<void()>&& completionHandler)
++{
++    completionHandler();
++    m_fullscreenState = WebFullScreenManagerProxy::FullscreenState::ExitingFullscreen;
++}
++
++void View::enterFullScreen()
++{
++    if (m_client.enterFullScreen)
++        m_client.enterFullScreen(toAPI(), true, m_client.base.clientInfo);
++}
++
++void View::exitFullScreen()
++{
++    if (m_client.enterFullScreen)
++        m_client.enterFullScreen(toAPI(), false, m_client.base.clientInfo);
++}
++#endif
++
++#if ENABLE(DRAG_SUPPORT)
++void View::setDragData(WebCore::SelectionData&&, OptionSet<WebCore::DragOperation>)
++{
++}
++#endif
++
++} // namespace WKGNUstep
+diff --git a/Source/WebKit/UIProcess/gnustep/ViewGNUstep.h b/Source/WebKit/UIProcess/gnustep/ViewGNUstep.h
+new file mode 100644
+index 0000000000..18c9686288
+--- /dev/null
++++ b/Source/WebKit/UIProcess/gnustep/ViewGNUstep.h
+@@ -0,0 +1,112 @@
++/*
++ * Copyright (C) 2026 Joseph Maloney
++ *
++ * SPDX-License-Identifier: BSD-2-Clause
++ *
++ * Experiment (wave E5): replaces WKWPE::View + WKWPE::ViewPlatform
++ * (UIProcess/API/wpe/WPEWebView*.h) for the gnustep backend. Driven by C
++ * setters (WKGNUstepView.h); talks back through WKGNUstepViewClientV0.
++ */
++
++#pragma once
++
++#include "APIObject.h"
++#include "WKGNUstepView.h"
++#include "WebFullScreenManagerProxy.h"
++#include "WebPageProxy.h"
++#include <WebCore/ActivityState.h>
++#include <WebCore/IntSize.h>
++#include <WebCore/SelectionData.h>
++#include <optional>
++#include <wtf/OptionSet.h>
++#include <wtf/RefPtr.h>
++
++namespace API {
++class PageConfiguration;
++}
++
++namespace WebCore {
++class Cursor;
++}
++
++namespace WebKit {
++class AcceleratedBackingStore;
++class PageClientImplGNUstep;
++class ViewSnapshot;
++struct InputMethodState;
++struct UserMessage;
++class WebKitWebResourceLoadManager;
++}
++
++namespace WKGNUstep {
++
++class View final : public API::ObjectImpl<API::Object::Type::View> {
++public:
++    static Ref<View> create(const API::PageConfiguration& configuration) { return adoptRef(*new View(configuration)); }
++    ~View();
++
++    void setClient(const WKGNUstepViewClientBase*);
++    const WKGNUstepViewClientV0& client() const LIFETIME_BOUND { return m_client; }
++
++    WebKit::WebPageProxy& page() { return *m_pageProxy; }
++    const WebCore::IntSize& size() const LIFETIME_BOUND { return m_size; }
++    OptionSet<WebCore::ActivityState> viewState() const { return m_viewStateFlags; }
++
++    // C setters.
++    void setSize(const WebCore::IntSize&);
++    void setDeviceScaleFactor(double);
++    void setViewState(OptionSet<WebCore::ActivityState> flags, bool on);
++    void setDRMDevice(const char* primaryNode, const char* renderNode);
++    void setPreferredBufferFormats(uint32_t usage, std::span<const uint32_t> fourccs, std::span<const uint64_t> modifiers);
++
++    // Frame path.
++    void updateAcceleratedSurface(uint64_t surfaceID);
++    void bufferRendered(uint64_t bufferID);
++    void releaseBuffer(uint64_t bufferID, int releaseFence);
++    std::expected<Ref<WebKit::ViewSnapshot>, String> takeViewSnapshot(std::optional<WebCore::IntRect>&&);
++    void callAfterNextPresentationUpdate(CompletionHandler<void()>&&);
++
++    // Input.
++    void handleMouseEvent(const WKGNUstepMouseEvent&);
++    void handleWheelEvent(const WKGNUstepWheelEvent&);
++    void handleKeyEvent(const WKGNUstepKeyEvent&);
++
++    // Called by PageClientImplGNUstep.
++    void setCursor(const WebCore::Cursor&);
++    void willStartLoad() { }
++    void didChangePageID() { }
++    void themeColorDidChange();
++    void pageScaleFactorDidChange() { }
++    void selectionDidChange();
++    void setInputMethodState(std::optional<WebKit::InputMethodState>&&);
++    void didReceiveUserMessage(WebKit::UserMessage&&, CompletionHandler<void(WebKit::UserMessage&&)>&&);
++    WebKit::WebKitWebResourceLoadManager* webResourceLoadManager() { return nullptr; }
++#if ENABLE(FULLSCREEN_API)
++    bool isFullScreen() const;
++    void willEnterFullScreen(CompletionHandler<void(bool)>&&);
++    void willExitFullScreen(CompletionHandler<void()>&&);
++    void enterFullScreen();
++    void exitFullScreen();
++#endif
++
++#if ENABLE(DRAG_SUPPORT)
++    void setDragData(WebCore::SelectionData&&, OptionSet<WebCore::DragOperation>);
++#endif
++
++    WKGNUstepViewRef toAPI() { return reinterpret_cast<WKGNUstepViewRef>(this); }
++
++private:
++    explicit View(const API::PageConfiguration&);
++
++    WKGNUstepViewClientV0 m_client { };
++    const std::unique_ptr<WebKit::PageClientImplGNUstep> m_pageClient;
++    const RefPtr<WebKit::WebPageProxy> m_pageProxy;
++    RefPtr<WebKit::AcceleratedBackingStore> m_backingStore;
++    WebCore::IntSize m_size;
++    OptionSet<WebCore::ActivityState> m_viewStateFlags;
++#if ENABLE(FULLSCREEN_API)
++    WebKit::WebFullScreenManagerProxy::FullscreenState m_fullscreenState { WebKit::WebFullScreenManagerProxy::FullscreenState::NotInFullscreen };
++#endif
++};
++
++} // namespace WKGNUstep

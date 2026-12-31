@@ -1,0 +1,5 @@
+NSRunLoop nesting: timers 20/20, tasks 200/200, pipe bytes 50/50, passes 317 (empty 50)
+  timer lateness via NSRunLoop: median 0.04 ms, max 0.06 ms
+  cross-thread task latency via NSRunLoop: median 30.1 us, p90 36.9 us, max 143.7 us
+  unregistered mode stays silent: yes; default mode then runs it: yes
+NEST OK

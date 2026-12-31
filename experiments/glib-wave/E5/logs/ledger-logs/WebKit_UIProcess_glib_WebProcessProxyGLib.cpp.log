@@ -1,0 +1,129 @@
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessProxyGLib.cpp:29:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/UserMessage.h:62:42: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'; did you mean 'RefPtr'?[0m
+   62 |     UserMessage([0;34mconst[0m UTF8CString& name, GRefPtr<GVariant>& parameters, GRefPtr<GUnixFDList>& fileDescriptors)[0m
+      | [0;1;32m                                         ^~~~~~~
+[0m      | [0;32m                                         RefPtr
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:439:12: [0m[0;1;36mnote: [0m'RefPtr' declared here[0m
+  439 | [0;34musing[0m WTF::RefPtr;[0m
+      | [0;1;32m           ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessProxyGLib.cpp:29:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/UserMessage.h:62:73: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'; did you mean 'RefPtr'?[0m
+   62 |     UserMessage([0;34mconst[0m UTF8CString& name, GRefPtr<GVariant>& parameters, GRefPtr<GUnixFDList>& fileDescriptors)[0m
+      | [0;1;32m                                                                        ^~~~~~~
+[0m      | [0;32m                                                                        RefPtr
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:439:12: [0m[0;1;36mnote: [0m'RefPtr' declared here[0m
+  439 | [0;34musing[0m WTF::RefPtr;[0m
+      | [0;1;32m           ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessProxyGLib.cpp:29:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/UserMessage.h:72:5: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'; did you mean 'RefPtr'?[0m
+   72 |     GRefPtr<GVariant> parameters;[0m
+      | [0;1;32m    ^~~~~~~
+[0m      | [0;32m    RefPtr
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:439:12: [0m[0;1;36mnote: [0m'RefPtr' declared here[0m
+  439 | [0;34musing[0m WTF::RefPtr;[0m
+      | [0;1;32m           ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessProxyGLib.cpp:29:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/UserMessage.h:73:5: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'; did you mean 'RefPtr'?[0m
+   73 |     GRefPtr<GUnixFDList> fileDescriptors;[0m
+      | [0;1;32m    ^~~~~~~
+[0m      | [0;32m    RefPtr
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:439:12: [0m[0;1;36mnote: [0m'RefPtr' declared here[0m
+  439 | [0;34musing[0m WTF::RefPtr;[0m
+      | [0;1;32m           ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessProxyGLib.cpp:29:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/UserMessage.h:86:9: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'; did you mean 'RefPtr'?[0m
+   86 |         GRefPtr<GVariant> parameters;[0m
+      | [0;1;32m        ^~~~~~~
+[0m      | [0;32m        RefPtr
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:439:12: [0m[0;1;36mnote: [0m'RefPtr' declared here[0m
+  439 | [0;34musing[0m WTF::RefPtr;[0m
+      | [0;1;32m           ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessProxyGLib.cpp:29:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/UserMessage.h:87:9: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'; did you mean 'RefPtr'?[0m
+   87 |         GRefPtr<GUnixFDList> fileDescriptors;[0m
+      | [0;1;32m        ^~~~~~~
+[0m      | [0;32m        RefPtr
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:439:12: [0m[0;1;36mnote: [0m'RefPtr' declared here[0m
+  439 | [0;34musing[0m WTF::RefPtr;[0m
+      | [0;1;32m           ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessProxyGLib.cpp:27:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/WebProcessProxy.h:28:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/API/APIUserInitiatedAction.h:28:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/API/APIObject.h:30:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/HashTable.h:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/HashTraits.h:26:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/HashFunctions.h:27:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:26:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Ref.h:78:16: [0m[0;1;31merror: [0m[1mmember access into incomplete type '_GVariant'[0m
+   78 |             ptr->deref();[0m
+      | [0;1;32m               ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:119:73: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::DefaultRefDerefTraits<_GVariant>::derefIfNotNull' requested here[0m
+  119 |     ALWAYS_INLINE ~RefPtr() { SUPPRESS_FORWARD_DECL_ARG RefDerefTraits::derefIfNotNull(PtrTraits::exchange(m_ptr, [0;32mnullptr[0m)); }[0m
+      | [0;1;32m                                                                        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/UserMessage.h:50:5: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::RefPtr<_GVariant>::~RefPtr' requested here[0m
+   50 |     UserMessage()[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/UserMessage.h:34:16: [0m[0;1;36mnote: [0mforward declaration of '_GVariant'[0m
+   34 | [0;34mtypedef[0m [0;34mstruct[0m _GVariant GVariant;[0m
+      | [0;1;32m               ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessProxyGLib.cpp:27:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/WebProcessProxy.h:28:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/API/APIUserInitiatedAction.h:28:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/API/APIObject.h:30:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/HashTable.h:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/HashTraits.h:26:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/HashFunctions.h:27:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:26:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Ref.h:78:16: [0m[0;1;31merror: [0m[1mmember access into incomplete type '_GUnixFDList'[0m
+   78 |             ptr->deref();[0m
+      | [0;1;32m               ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:119:73: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::DefaultRefDerefTraits<_GUnixFDList>::derefIfNotNull' requested here[0m
+  119 |     ALWAYS_INLINE ~RefPtr() { SUPPRESS_FORWARD_DECL_ARG RefDerefTraits::derefIfNotNull(PtrTraits::exchange(m_ptr, [0;32mnullptr[0m)); }[0m
+      | [0;1;32m                                                                        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/UserMessage.h:50:5: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::RefPtr<_GUnixFDList>::~RefPtr' requested here[0m
+   50 |     UserMessage()[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/UserMessage.h:33:16: [0m[0;1;36mnote: [0mforward declaration of '_GUnixFDList'[0m
+   33 | [0;34mtypedef[0m [0;34mstruct[0m _GUnixFDList GUnixFDList;[0m
+      | [0;1;32m               ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessProxyGLib.cpp:27:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/WebProcessProxy.h:28:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/API/APIUserInitiatedAction.h:28:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/API/APIObject.h:30:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/HashTable.h:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/HashTraits.h:26:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/HashFunctions.h:27:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:26:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Ref.h:65:16: [0m[0;1;31merror: [0m[1mmember access into incomplete type '_GVariant'[0m
+   65 |             ptr->ref();[0m
+      | [0;1;32m               ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:99:93: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::DefaultRefDerefTraits<_GVariant>::refIfNotNull' requested here[0m
+   99 |     SUPPRESS_FORWARD_DECL_ARG ALWAYS_INLINE RefPtr([0;34mconst[0m RefPtr& o) : m_ptr(RefDerefTraits::refIfNotNull(PtrTraits::unwrap(o.m_ptr))) { }[0m
+      | [0;1;32m                                                                                            ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/UserMessage.h:65:11: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::RefPtr<_GVariant>::RefPtr' requested here[0m
+   65 |         , parameters(parameters)[0m
+      | [0;1;32m          ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/UserMessage.h:34:16: [0m[0;1;36mnote: [0mforward declaration of '_GVariant'[0m
+   34 | [0;34mtypedef[0m [0;34mstruct[0m _GVariant GVariant;[0m
+      | [0;1;32m               ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/glib/WebProcessProxyGLib.cpp:27:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/WebProcessProxy.h:28:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/API/APIUserInitiatedAction.h:28:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/API/APIObject.h:30:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/HashTable.h:38:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/HashTraits.h:26:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/HashFunctions.h:27:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:26:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Ref.h:65:16: [0m[0;1;31merror: [0m[1mmember access into incomplete type '_GUnixFDList'[0m
+   65 |             ptr->ref();[0m
+      | [0;1;32m               ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:99:93: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::DefaultRefDerefTraits<_GUnixFDList>::refIfNotNull' requested here[0m
+   99 |     SUPPRESS_FORWARD_DECL_ARG ALWAYS_INLINE RefPtr([0;34mconst[0m RefPtr& o) : m_ptr(RefDerefTraits::refIfNotNull(PtrTraits::unwrap(o.m_ptr))) { }[0m
+      | [0;1;32m                                                                                            ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/UserMessage.h:66:11: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::RefPtr<_GUnixFDList>::RefPtr' requested here[0m
+   66 |         , fileDescriptors(fileDescriptors)[0m
+      | [0;1;32m          ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/UserMessage.h:33:16: [0m[0;1;36mnote: [0mforward declaration of '_GUnixFDList'[0m
+   33 | [0;34mtypedef[0m [0;34mstruct[0m _GUnixFDList GUnixFDList;[0m
+      | [0;1;32m               ^
+[0m10 errors generated.

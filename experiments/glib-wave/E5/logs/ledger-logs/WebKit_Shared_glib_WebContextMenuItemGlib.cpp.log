@@ -1,0 +1,203 @@
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:27:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.h:46:59: [0m[0;1;31merror: [0m[1munknown type name 'GVariant'[0m
+   46 |     WebContextMenuItemGlib(GAction*, [0;34mconst[0m String& title, GVariant* target = [0;32mnullptr[0m);[0m
+      | [0;1;32m                                                          ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.h:55:5: [0m[0;1;31merror: [0m[1munknown type name 'GVariant'[0m
+   55 |     GVariant* gActionTarget() [0;34mconst[0m { [0;34mreturn[0m m_gActionTarget.get(); }[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.h:65:5: [0m[0;1;31merror: [0m[1mno template named 'GRefPtr'; did you mean 'RefPtr'?[0m
+   65 |     GRefPtr<GAction> m_gAction;[0m
+      | [0;1;32m    ^~~~~~~
+[0m      | [0;32m    RefPtr
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:439:12: [0m[0;1;36mnote: [0m'RefPtr' declared here[0m
+  439 | [0;34musing[0m WTF::RefPtr;[0m
+      | [0;1;32m           ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:27:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.h:66:13: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GVariant'; did you mean 'Variant'?[0m
+   66 |     GRefPtr<GVariant> m_gActionTarget;[0m
+      | [0;1;32m            ^~~~~~~~
+[0m      | [0;32m            Variant
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Variant.h:2487:12: [0m[0;1;36mnote: [0m'Variant' declared here[0m
+ 2487 | [0;34musing[0m WTF::Variant;[0m
+      | [0;1;32m           ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:27:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.h:66:13: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GVariant'; did you mean 'Variant'?[0m
+   66 |     GRefPtr<GVariant> m_gActionTarget;[0m
+      | [0;1;32m            ^~~~~~~~
+[0m      | [0;32m            Variant
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Variant.h:2487:12: [0m[0;1;36mnote: [0m'Variant' declared here[0m
+ 2487 | [0;34musing[0m WTF::Variant;[0m
+      | [0;1;32m           ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:27:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.h:66:13: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GVariant'[0m
+   66 |     GRefPtr<GVariant> m_gActionTarget;[0m
+      | [0;1;32m            ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.h:53:107: [0m[0;1;31merror: [0m[1mcannot initialize object parameter of type 'const WebKit::WebContextMenuItemData' with an expression of type 'const WebKit::WebContextMenuItemGlib'[0m
+   53 |     WebCore::ContextMenuItemType type() [0;34mconst[0m { [0;34mreturn[0m m_submenuItems.isEmpty() ? WebContextMenuItemData::type() : WebCore::ContextMenuItemType::Submenu; }[0m
+      | [0;1;32m                                                                                                          ^~~~
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:33:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebKitContextMenuGAction.h:23:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/DerivedSources/WebKit/wpe/WebKitDefines.h:33:
+[1m/build/e5/poison/glib.h:1:2: [0m[0;1;31merror: [0m[1m"GLIB-POISON: <glib.h> included"[0m
+    1 | #error [0;32m"GLIB-POISON: <glib.h> included"[0m
+      | [0;1;32m ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:33:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebKitContextMenuGAction.h:24:
+[1m/build/e5/poison/gio/gio.h:1:2: [0m[0;1;31merror: [0m[1m"GLIB-POISON: <gio/gio.h> included"[0m
+    1 | #error [0;32m"GLIB-POISON: <gio/gio.h> included"[0m
+      | [0;1;32m ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:33:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebKitContextMenuGAction.h:45:5: [0m[0;1;31merror: [0m[1munknown type name 'GObjectClass'[0m
+   45 |     GObjectClass parentClass;[0m
+      | [0;1;32m    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebKitContextMenuGAction.h:49:27: [0m[0;1;31merror: [0m[1munknown type name 'WebKitContextMenuGAction'; did you mean '_WebKitContextMenuGActionClass'?[0m
+   49 | WEBKIT_DECLARE_FINAL_TYPE(WebKitContextMenuGAction, webkit_context_menu_gaction, WEBKIT, CONTEXT_MENU_GACTION, GObject)[0m
+      | [0;1;32m                          ^~~~~~~~~~~~~~~~~~~~~~~~
+[0m      | [0;32m                          _WebKitContextMenuGActionClass
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/DerivedSources/WebKit/wpe/WebKitDefines.h:89:37: [0m[0;1;36mnote: [0mexpanded from macro 'WEBKIT_DECLARE_FINAL_TYPE'[0m
+   89 |     WEBKIT_API G_DECLARE_FINAL_TYPE(ModuleObjName, module_obj_name, MODULE, OBJ_NAME, ParentName)[0m
+      | [0;1;32m                                    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebKitContextMenuGAction.h:44:8: [0m[0;1;36mnote: [0m'_WebKitContextMenuGActionClass' declared here[0m
+   44 | [0;34mstruct[0m _WebKitContextMenuGActionClass {[0m
+      | [0;1;32m       ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebKitContextMenuGAction.h:49:53: [0m[0;1;31merror: [0m[1munknown type name 'webkit_context_menu_gaction'[0m
+   49 | WEBKIT_DECLARE_FINAL_TYPE(WebKitContextMenuGAction, webkit_context_menu_gaction, WEBKIT, CONTEXT_MENU_GACTION, GObject)[0m
+      | [0;1;32m                                                    ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebKitContextMenuGAction.h:49:82: [0m[0;1;31merror: [0m[1munknown type name 'WEBKIT'[0m
+   49 | WEBKIT_DECLARE_FINAL_TYPE(WebKitContextMenuGAction, webkit_context_menu_gaction, WEBKIT, CONTEXT_MENU_GACTION, GObject)[0m
+      | [0;1;32m                                                                                 ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebKitContextMenuGAction.h:49:90: [0m[0;1;31merror: [0m[1munknown type name 'CONTEXT_MENU_GACTION'[0m
+   49 | WEBKIT_DECLARE_FINAL_TYPE(WebKitContextMenuGAction, webkit_context_menu_gaction, WEBKIT, CONTEXT_MENU_GACTION, GObject)[0m
+      | [0;1;32m                                                                                         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebKitContextMenuGAction.h:49:112: [0m[0;1;31merror: [0m[1munknown type name 'GObject'[0m
+   49 | WEBKIT_DECLARE_FINAL_TYPE(WebKitContextMenuGAction, webkit_context_menu_gaction, WEBKIT, CONTEXT_MENU_GACTION, GObject)[0m
+      | [0;1;32m                                                                                                               ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebKitContextMenuGAction.h:49:1: [0m[0;1;31merror: [0m[1ma type specifier is required for all declarations[0m
+   49 | WEBKIT_DECLARE_FINAL_TYPE(WebKitContextMenuGAction, webkit_context_menu_gaction, WEBKIT, CONTEXT_MENU_GACTION, GObject)[0m
+      | [0;1;32m^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/DerivedSources/WebKit/wpe/WebKitDefines.h:89:16: [0m[0;1;36mnote: [0mexpanded from macro 'WEBKIT_DECLARE_FINAL_TYPE'[0m
+   89 |     WEBKIT_API G_DECLARE_FINAL_TYPE(ModuleObjName, module_obj_name, MODULE, OBJ_NAME, ParentName)[0m
+      | [0;1;32m    ~~~~~~~~~~ ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:33:
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebKitContextMenuGAction.h:49:120: [0m[0;1;31merror: [0m[1mexpected ';' after top level declarator[0m
+   49 | WEBKIT_DECLARE_FINAL_TYPE(WebKitContextMenuGAction, webkit_context_menu_gaction, WEBKIT, CONTEXT_MENU_GACTION, GObject)[0m
+      | [0;1;32m                                                                                                                       ^
+[0m      | [0;32m                                                                                                                       ;
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebKitContextMenuGAction.h:52:38: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'WebKitContextMenuGAction'; did you mean 'webkitContextMenuGActionNew'?[0m
+   52 | [0;34mvoid[0m webkitContextMenuGActionSetPage(WebKitContextMenuGAction*, WebKit::WebPageProxy*);[0m
+      | [0;1;32m                                     ^~~~~~~~~~~~~~~~~~~~~~~~
+[0m      | [0;32m                                     webkitContextMenuGActionNew
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebKitContextMenuGAction.h:51:10: [0m[0;1;36mnote: [0m'webkitContextMenuGActionNew' declared here[0m
+   51 | GAction* webkitContextMenuGActionNew(UTF8CString&&, [0;34mconst[0m WebKit::WebContextMenuItemData&);[0m
+      | [0;1;32m         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebKitContextMenuGAction.h:52:6: [0m[0;1;31merror: [0m[1mvariable has incomplete type 'void'[0m
+   52 | [0;34mvoid[0m webkitContextMenuGActionSetPage(WebKitContextMenuGAction*, WebKit::WebPageProxy*);[0m
+      | [0;1;32m     ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebKitContextMenuGAction.h:52:63: [0m[0;1;31merror: [0m[1mexpected expression[0m
+   52 | [0;34mvoid[0m webkitContextMenuGActionSetPage(WebKitContextMenuGAction*, WebKit::WebPageProxy*);[0m
+      | [0;1;32m                                                              ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebKitContextMenuGAction.h:52:85: [0m[0;1;31merror: [0m[1mexpected '(' for function-style cast or type construction[0m
+   52 | [0;34mvoid[0m webkitContextMenuGActionSetPage(WebKitContextMenuGAction*, WebKit::WebPageProxy*);[0m
+      | [0;1;32m                                                                ~~~~~~~~~~~~~~~~~~~~^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebKitContextMenuGAction.h:52:86: [0m[0;1;31merror: [0m[1mexpected expression[0m
+   52 | [0;34mvoid[0m webkitContextMenuGActionSetPage(WebKitContextMenuGAction*, WebKit::WebPageProxy*);[0m
+      | [0;1;32m                                                                                     ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:34:
+[1m/build/e5/poison/gio/gio.h:1:2: [0m[0;1;31merror: [0m[1m"GLIB-POISON: <gio/gio.h> included"[0m
+    1 | #error [0;32m"GLIB-POISON: <gio/gio.h> included"[0m
+      | [0;1;32m ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:60:59: [0m[0;1;31merror: [0m[1mcannot initialize object parameter of type 'const WebKit::WebContextMenuItemData' with an expression of type 'const WebContextMenuItemGlib'[0m
+   60 |     : WebContextMenuItemData(ContextMenuItemType::Action, data.action(), String { data.title() }, data.enabled(), [0;32mfalse[0m)[0m
+      | [0;1;32m                                                          ^~~~
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:60:83: [0m[0;1;31merror: [0m[1mcannot initialize object parameter of type 'const WebKit::WebContextMenuItemData' with an expression of type 'const WebContextMenuItemGlib'[0m
+   60 |     : WebContextMenuItemData(ContextMenuItemType::Action, data.action(), String { data.title() }, data.enabled(), [0;32mfalse[0m)[0m
+      | [0;1;32m                                                                                  ^~~~
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:60:99: [0m[0;1;31merror: [0m[1mcannot initialize object parameter of type 'const WebKit::WebContextMenuItemData' with an expression of type 'const WebContextMenuItemGlib'[0m
+   60 |     : WebContextMenuItemData(ContextMenuItemType::Action, data.action(), String { data.title() }, data.enabled(), [0;32mfalse[0m)[0m
+      | [0;1;32m                                                                                                  ^~~~
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:71:10: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_action_get_state_type'[0m
+   71 |     [0;34mif[0m (!g_action_get_state_type(action))[0m
+      | [0;1;32m         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:75:13: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GVariant'; did you mean 'Variant'?[0m
+   75 |     GRefPtr<GVariant> state = adoptGRef(g_action_get_state(action));[0m
+      | [0;1;32m            ^~~~~~~~
+[0m      | [0;32m            Variant
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Variant.h:2487:12: [0m[0;1;36mnote: [0m'Variant' declared here[0m
+ 2487 | [0;34musing[0m WTF::Variant;[0m
+      | [0;1;32m           ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:75:13: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GVariant'; did you mean 'Variant'?[0m
+   75 |     GRefPtr<GVariant> state = adoptGRef(g_action_get_state(action));[0m
+      | [0;1;32m            ^~~~~~~~
+[0m      | [0;32m            Variant
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Variant.h:2487:12: [0m[0;1;36mnote: [0m'Variant' declared here[0m
+ 2487 | [0;34musing[0m WTF::Variant;[0m
+      | [0;1;32m           ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:75:13: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'GVariant'[0m
+   75 |     GRefPtr<GVariant> state = adoptGRef(g_action_get_state(action));[0m
+      | [0;1;32m            ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:75:41: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_action_get_state'[0m
+   75 |     GRefPtr<GVariant> state = adoptGRef(g_action_get_state(action));[0m
+      | [0;1;32m                                        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:79:86: [0m[0;1;31merror: [0m[1munknown type name 'GVariant'[0m
+   79 | WebContextMenuItemGlib::WebContextMenuItemGlib(GAction* action, [0;34mconst[0m String& title, GVariant* target)[0m
+      | [0;1;32m                                                                                     ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:80:30: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_action_get_state_type'[0m
+   80 |     : WebContextMenuItemData(g_action_get_state_type(action) ? ContextMenuItemType::CheckableAction : ContextMenuItemType::Action, ContextMenuItemBaseApplicationTag, String { title }, g_action_get_enabled(action), isGActionChecked(action))[0m
+      | [0;1;32m                             ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:80:185: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'g_action_get_enabled'[0m
+   80 |     : WebContextMenuItemData(g_action_get_state_type(action) ? ContextMenuItemType::CheckableAction : ContextMenuItemType::Action, ContextMenuItemBaseApplicationTag, String { title }, g_action_get_enabled(action), isGActionChecked(action))[0m
+      | [0;1;32m                                                                                                                                                                                        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:113:31: [0m[0;1;31merror: [0m[1mno matching function for call to 'webkitContextMenuGActionNew'[0m
+  113 |         m_gAction = adoptGRef(webkitContextMenuGActionNew(WTF::move(name), *[0;34mthis[0m));[0m
+      | [0;1;32m                              ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebKitContextMenuGAction.h:51:10: [0m[0;1;36mnote: [0mcandidate function not viable: no known conversion from 'WebKit::WebContextMenuItemGlib' to 'const WebKit::WebContextMenuItemData' for 2nd argument[0m
+   51 | GAction* webkitContextMenuGActionNew(UTF8CString&&, [0;34mconst[0m WebKit::WebContextMenuItemData&);[0m
+      | [0;1;32m         ^                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:113:21: [0m[0;1;31merror: [0m[1muse of undeclared identifier 'adoptGRef'; did you mean 'adoptRef'?[0m
+  113 |         m_gAction = adoptGRef(webkitContextMenuGActionNew(WTF::move(name), *[0;34mthis[0m));[0m
+      | [0;1;32m                    ^~~~~~~~~
+[0m      | [0;32m                    adoptRef
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:440:12: [0m[0;1;36mnote: [0m'adoptRef' declared here[0m
+  440 | [0;34musing[0m WTF::adoptRef;[0m
+      | [0;1;32m           ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:27:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.h:29:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/WebContextMenuItemData.h:30:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WebCore/PrivateHeaders/WebCore/ContextMenuItem.h:29:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/EnumTraits.h:66:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/text/ASCIILiteral.h:36:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/HashFunctions.h:27:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:26:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Ref.h:78:16: [0m[0;1;31merror: [0m[1mmember access into incomplete type '_GAction'[0m
+   78 |             ptr->deref();[0m
+      | [0;1;32m               ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:119:73: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::DefaultRefDerefTraits<_GAction>::derefIfNotNull' requested here[0m
+  119 |     ALWAYS_INLINE ~RefPtr() { SUPPRESS_FORWARD_DECL_ARG RefDerefTraits::derefIfNotNull(PtrTraits::exchange(m_ptr, [0;32mnullptr[0m)); }[0m
+      | [0;1;32m                                                                        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:46:25: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::RefPtr<_GAction>::~RefPtr' requested here[0m
+   46 | WebContextMenuItemGlib::WebContextMenuItemGlib(ContextMenuItemType type, ContextMenuAction action, [0;34mconst[0m String& title, [0;34mbool[0m enabled, [0;34mbool[0m checked)[0m
+      | [0;1;32m                        ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.h:36:16: [0m[0;1;36mnote: [0mforward declaration of '_GAction'[0m
+   36 | [0;34mtypedef[0m [0;34mstruct[0m _GAction GAction;[0m
+      | [0;1;32m               ^
+[0mIn file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:27:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.h:29:
+In file included from /build/webkit-engine/src/WebKit/Source/WebKit/Shared/WebContextMenuItemData.h:30:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WebCore/PrivateHeaders/WebCore/ContextMenuItem.h:29:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/EnumTraits.h:66:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/text/ASCIILiteral.h:36:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/HashFunctions.h:27:
+In file included from /build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:26:
+[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/Ref.h:65:16: [0m[0;1;31merror: [0m[1mmember access into incomplete type '_GAction'[0m
+   65 |             ptr->ref();[0m
+      | [0;1;32m               ^
+[0m[1m/build/webkit-engine/out/obj/freebsd15-amd64-nogst-rt6/WTF/Headers/wtf/RefPtr.h:96:58: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::DefaultRefDerefTraits<_GAction>::refIfNotNull' requested here[0m
+   96 |     ALWAYS_INLINE RefPtr(T* ptr) : m_ptr(RefDerefTraits::refIfNotNull(ptr)) { }[0m
+      | [0;1;32m                                                         ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.cpp:81:7: [0m[0;1;36mnote: [0min instantiation of member function 'WTF::RefPtr<_GAction>::RefPtr' requested here[0m
+   81 |     , m_gAction(action)[0m
+      | [0;1;32m      ^
+[0m[1m/build/webkit-engine/src/WebKit/Source/WebKit/Shared/glib/WebContextMenuItemGlib.h:36:16: [0m[0;1;36mnote: [0mforward declaration of '_GAction'[0m
+   36 | [0;34mtypedef[0m [0;34mstruct[0m _GAction GAction;[0m
+      | [0;1;32m               ^
+[0m38 errors generated.

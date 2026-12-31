@@ -1,0 +1,4 @@
+[1m/build/webkit-engine/src/WebKit/Source/WebKit/UIProcess/wpe/WebPageProxyWPE.cpp:33:10: [0m[0;1;31mfatal error: [0m[1m'PageClientImpl.h' file not found[0m
+   33 | #include [0;32m"PageClientImpl.h"[0m
+      | [0;1;32m         ^~~~~~~~~~~~~~~~~~
+[0m1 error generated.
